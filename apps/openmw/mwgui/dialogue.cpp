@@ -2,7 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <istream>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <MyGUI_Button.h>
 #include <MyGUI_LanguageManager.h>
@@ -26,8 +30,14 @@
 #include <apps/openmw/mwworld/player.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcrea.hpp>
+#include <components/files/istreamptr.hpp>
+#include <components/misc/strings/algorithm.hpp>
+#include <components/misc/strings/lower.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
 #include <components/translation/translation.hpp>
+#include <components/vfs/manager.hpp>
+#include <components/vfs/pathutil.hpp>
 #include <components/widgets/box.hpp>
 #include <components/widgets/list.hpp>
 
@@ -315,6 +325,9 @@ namespace MWGui
     // Morrowind uses 3 px invisible borders for padding topics
     static constexpr std::int32_t sVerticalPadding = 3;
 
+    /// The entry the topics without a written line are listed under.
+    static constexpr std::string_view sTellMeAbout = "Tell me about...";
+
     DialogueWindow::DialogueWindow()
         : WindowBase("openmw_dialogue_window.layout")
         , mIsCompanion(false)
@@ -416,6 +429,13 @@ namespace MWGui
         if (mGoodbye || dialogueManager->isInChoice())
             return;
 
+        if (!mSentences.empty() && topic == sTellMeAbout)
+        {
+            mGenericOpen = !mGenericOpen;
+            updateTopicsPane();
+            return;
+        }
+
         const MWWorld::Store<ESM::GameSetting>& gmst
             = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
 
@@ -433,7 +453,8 @@ namespace MWGui
             && topic != sSpellMakingMenuTitle && topic != sEnchanting && topic != sServiceTrainingTitle
             && topic != sRepair)
         {
-            onTopicActivated(topic);
+            const auto listed = mListedTopics.find(topic);
+            onTopicActivated(listed == mListedTopics.end() ? topic : std::string(listed->second));
             if (mGoodbyeButton->getEnabled())
                 MWBase::Environment::get().getWindowManager()->setKeyFocusWidget(mGoodbyeButton);
         }
@@ -482,6 +503,8 @@ namespace MWGui
         {
             // The history is not reset here
             mKeywords.clear();
+            mListedTopics.clear();
+            mGenericOpen = false;
             mTopicsList->clear();
             for (auto& link : mLinks)
                 mDeleteLater.push_back(
@@ -564,6 +587,37 @@ namespace MWGui
         return true;
     }
 
+    void DialogueWindow::loadSentences()
+    {
+        if (mSentencesLoaded)
+            return;
+        mSentencesLoaded = true;
+
+        // One topic a line, `topic = the line the player says`; a line that starts with `#` is a comment.
+        const VFS::Manager* const vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
+        const VFS::Path::Normalized path("dialogue/sentences.txt");
+        if (!vfs->exists(path))
+            return;
+
+        const Files::IStreamPtr stream = vfs->get(path);
+        std::string line;
+        while (std::getline(*stream, line))
+        {
+            if (line.empty() || line.front() == '#')
+                continue;
+            const std::size_t separator = line.find('=');
+            if (separator == std::string::npos)
+                continue;
+            std::string topic = Misc::StringUtils::lowerCase(std::string_view(line).substr(0, separator));
+            std::string sentence = line.substr(separator + 1);
+            Misc::StringUtils::trim(topic);
+            Misc::StringUtils::trim(sentence);
+            if (!topic.empty() && !sentence.empty())
+                mSentences.insert_or_assign(std::move(topic), std::move(sentence));
+        }
+        Log(Debug::Info) << "Dialogue: " << mSentences.size() << " written topic lines from " << path;
+    }
+
     void DialogueWindow::redrawTopicsList()
     {
         mTopicsList->adjustSize();
@@ -583,6 +637,8 @@ namespace MWGui
             mDeleteLater.push_back(std::move(linkPair.second));
         mTopicLinks.clear();
         mKeywordSearch.clear();
+        mListedTopics.clear();
+        loadSentences();
 
         std::int32_t services = mPtr.getClass().getServices(mPtr);
 
@@ -626,18 +682,44 @@ namespace MWGui
         MWBase::WindowManager& windowManager = *MWBase::Environment::get().getWindowManager();
         const Translation::Storage& translationStorage = windowManager.getTranslationDataStorage();
 
+        const auto listTopic = [&](const std::string& caption, const std::string& keyword) {
+            // A caption is the entry's name in the list, so two topics never share one.
+            const std::string& name = mListedTopics.contains(caption) ? keyword : caption;
+            mTopicsList->addItem(name, sVerticalPadding);
+            mListedTopics[name] = keyword;
+            if (name == focusedTopic)
+                mControllerFocus = mTopicsList->getItemCount() - 1;
+        };
+
+        // The topics with a written line first, then the rest: under one entry that opens and closes when there is
+        // a sentence file, and listed as upstream lists them when there is none.
+        std::vector<const std::string*> generic;
         for (const auto& keyword : mKeywords)
         {
             std::string topicId = Misc::StringUtils::lowerCase(keyword);
-            mTopicsList->addItem(keyword, sVerticalPadding);
+
+            const auto sentence = mSentences.find(topicId);
+            if (mSentences.empty())
+                listTopic(keyword, keyword);
+            else if (sentence != mSentences.end())
+                listTopic(sentence->second, keyword);
+            else
+                generic.push_back(&keyword);
 
             auto t = std::make_unique<Topic>(keyword);
             mKeywordSearch.seed(translationStorage.topicKeyword(keyword), topicId);
             t->eventTopicActivated += MyGUI::newDelegate(this, &DialogueWindow::onTopicActivated);
             mTopicLinks[topicId] = std::move(t);
+        }
 
-            if (keyword == focusedTopic)
+        if (!generic.empty())
+        {
+            mTopicsList->addItem(std::string(sTellMeAbout), sVerticalPadding);
+            if (sTellMeAbout == focusedTopic)
                 mControllerFocus = mTopicsList->getItemCount() - 1;
+            if (mGenericOpen)
+                for (const std::string* keyword : generic)
+                    listTopic("    " + *keyword, *keyword);
         }
 
         redrawTopicsList();
@@ -843,11 +925,13 @@ namespace MWGui
         if (!Settings::gui().mColorTopicEnable)
             return;
 
-        for (const std::string& keyword : mKeywords)
+        for (const auto& [caption, keyword] : mListedTopics)
         {
             std::int32_t flag
                 = MWBase::Environment::get().getDialogueManager()->getTopicFlag(ESM::RefId::stringRefId(keyword));
-            MyGUI::Button* button = mTopicsList->getItemWidget(keyword);
+            MyGUI::Button* button = mTopicsList->getItemWidget(caption);
+            if (button == nullptr)
+                continue;
             const auto oldCaption = button->getCaption();
             const MyGUI::IntSize oldSize = button->getSize();
 

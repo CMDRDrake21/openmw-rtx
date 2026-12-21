@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 #include <MyGUI_Delegate.h>
@@ -191,9 +193,19 @@ namespace MWGui
         void restock();
         void deleteLater();
         void redrawTopicsList();
+        void loadSentences();
 
         bool mIsCompanion;
         std::list<std::string> mKeywords;
+
+        /// A topic's written line, by lower-case topic, from `dialogue/sentences.txt` in the data files. A topic with
+        /// one is listed as that line, and the rest under one "Tell me about..." entry. Empty, and the list is
+        /// upstream's, when no data folder holds the file.
+        std::unordered_map<std::string, std::string> mSentences;
+        /// What each entry of the topics list selects: its caption, and the keyword behind it.
+        std::unordered_map<std::string, std::string> mListedTopics;
+        bool mSentencesLoaded = false;
+        bool mGenericOpen = false;
 
         std::vector<std::unique_ptr<DialogueText>> mHistoryContents;
         std::vector<std::pair<std::string, std::int32_t>> mChoices;

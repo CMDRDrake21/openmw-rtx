@@ -787,3 +787,11 @@ or the install, which the merge places in this layout:
 tooling (`CMakePresets.json`, `.clangd`, `.zed/`, `omw`, `omw.cmd`, `.claude/skills/`, `.gitattributes`, `.gitignore`);
 and `AUTHORS.md` rewritten as Markdown, every list sorted, the fork's section first, no name dropped. Cost: a conflict
 with every upstream edit to `AUTHORS.md`, which the merge resolves by adding the name to its list.
+
+**The topics list**, in this fork of the fork alone (`CMDRDrake21/openmw-rtx`, the owner's yes, 2026-12-21):
+
+- `MWGui::DialogueWindow` reads `dialogue/sentences.txt` from the data files, one `topic = line` a row. A topic with a
+  line is listed as that line, and the topics without one under a single "Tell me about..." entry that opens and
+  closes (`loadSentences`, `updateTopicsPane`, `onSelectListItem`, `updateTopicFormat` in `dialogue.cpp`). With no such
+  file in any data folder the list is upstream's. The cost is a conflict with an upstream edit to the loop that fills
+  the list.
