@@ -27,8 +27,8 @@ namespace Rtx::Dlss::Ngx
         struct Asked
         {
             Feature mFeature{};
-            int mCreated = 0;
-            int mEvaluated = 0;
+            std::int32_t mCreated = 0;
+            std::int32_t mEvaluated = 0;
             Result mAnswer = Result::Success;
         };
         Asked sAsked;
@@ -59,7 +59,7 @@ namespace Rtx::Dlss::Ngx
                 .mOutput = { 3840, 2160 }, .mRender = { 1920, 1080 }, .mFormat = VK_FORMAT_R8G8B8A8_UNORM
             };
             EXPECT_EQ(createGeneration(api, VK_NULL_HANDLE, parameters, create, nullptr), Result::Success);
-            EXPECT_EQ(static_cast<int>(sAsked.mFeature), 11);
+            EXPECT_EQ(static_cast<std::int32_t>(sAsked.mFeature), 11);
             EXPECT_EQ(held<std::uint32_t>(parameters, "Width"), 3840u);
             EXPECT_EQ(held<std::uint32_t>(parameters, "Height"), 2160u);
             EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.InternalWidth"), 1920u);

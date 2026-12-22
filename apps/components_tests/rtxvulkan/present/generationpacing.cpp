@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 #include <gtest/gtest.h>
@@ -19,7 +20,7 @@ namespace Rtx
             GenerationPacing pacing;
             Clock::time_point now{ 1s };
             EXPECT_EQ(pacing.finished(now), 0ms);
-            for (int frame = 0; frame < 5; ++frame)
+            for (std::int32_t frame = 0; frame < 5; ++frame)
                 EXPECT_EQ(pacing.finished(now += 16ms), 8ms);
         }
 
@@ -50,7 +51,7 @@ namespace Rtx
             const double refresh, const std::uint32_t most)
         {
             std::uint32_t chosen = 0;
-            for (int frame = 0; frame < 300; ++frame)
+            for (std::int32_t frame = 0; frame < 300; ++frame)
                 chosen = count.choose(now += step, refresh, most);
             return chosen;
         }
@@ -84,7 +85,7 @@ namespace Rtx
             Clock::time_point now{ 1s };
             ASSERT_EQ(settle(count, now, 13889us, 240.0, 3), 2u);
             EXPECT_EQ(count.choose(now += 3s, 240.0, 3), 2u);
-            for (int frame = 0; frame < 3; ++frame)
+            for (std::int32_t frame = 0; frame < 3; ++frame)
                 EXPECT_EQ(count.choose(now += 40ms, 240.0, 3), 2u);
             EXPECT_EQ(settle(count, now, 13889us, 240.0, 3), 2u);
         }
@@ -109,7 +110,7 @@ namespace Rtx
             ShownCount count;
             Clock::time_point now{ 1s };
             std::optional<ShownCount::Rates> said = count.add(now, 0);
-            for (int frame = 1; frame <= 1800; ++frame)
+            for (std::int32_t frame = 1; frame <= 1800; ++frame)
             {
                 EXPECT_FALSE(said.has_value()) << frame;
                 said = count.add(now + frame * 30'000'000us / 1800, frame % 2 == 0 ? 1 : 0);
@@ -119,7 +120,7 @@ namespace Rtx
             EXPECT_NEAR(said->mShown, 90.0, 0.01);
 
             now += 30s;
-            for (int frame = 1; frame <= 1800; ++frame)
+            for (std::int32_t frame = 1; frame <= 1800; ++frame)
                 EXPECT_FALSE(count.add(now + frame * 30'000'000us / 1800, 0).has_value()) << frame;
         }
     }
