@@ -834,3 +834,7 @@ in the renderer's own folders; of upstream's files:
   the upscaler's. Cost: a conflict where upstream adds a type at the same place.
 - `files/data/l10n/OMWEngine/*.yaml` and `files/lang/launcher_*.ts` have the new names; the launcher's DLSS button
   fetches frame generation's library after Ray Reconstruction's (`Launcher::GraphicsPage::downloadDlss`).
+- **Scripts read a dialogue record's lines without a walk from the first for each** (the user's yes for the stutters'
+  work): `DialogueInfos` in `mwlua/dialoguebindings.cpp` keeps the last line's place, where a search of one long
+  record stopped the frame for 0.7 s a script. And `AiPackage.destPosition` in `mwlua/localscripts.cpp` is a
+  `glm::vec3` as every other vector a script is handed, where it was the `osg::Vec3f` no script could read.

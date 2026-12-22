@@ -88,6 +88,23 @@ namespace
     struct DialogueInfos
     {
         const ESM::Dialogue& parentDialogueRecord;
+
+        // Where the last line asked for stands. The container is a list, and a script reads it from the first line
+        // on: a walk from the start for each line made a search of one long record a second and more.
+        mutable std::size_t mLastIndex = 0;
+        mutable ESM::Dialogue::InfoContainer::const_iterator mLast = parentDialogueRecord.mInfo.cbegin();
+
+        const ESM::DialInfo& at(const std::size_t index) const
+        {
+            if (index < mLastIndex)
+            {
+                mLastIndex = 0;
+                mLast = parentDialogueRecord.mInfo.cbegin();
+            }
+            std::advance(mLast, index - mLastIndex);
+            mLastIndex = index;
+            return *mLast;
+        }
     };
 
     void prepareBindingsForDialogueRecord(sol::state_view& lua)
@@ -135,9 +152,7 @@ namespace
             {
                 return nullptr;
             }
-            ESM::Dialogue::InfoContainer::const_iterator iter{ dialogueRecord.mInfo.cbegin() };
-            std::advance(iter, LuaUtil::fromLuaIndex(static_cast<std::int64_t>(index)));
-            return &(*iter);
+            return &store.at(index - 1);
         };
         recordInfosBindingsClass[sol::meta_function::ipairs] = lua["ipairsForArray"].template get<sol::function>();
         recordInfosBindingsClass[sol::meta_function::pairs] = lua["ipairsForArray"].template get<sol::function>();

@@ -21,6 +21,7 @@
 #include <apps/openmw/mwmechanics/creaturestats.hpp>
 #include <apps/openmw/mwworld/class.hpp>
 #include <apps/openmw/mwworld/ptr.hpp>
+#include <components/misc/convert.hpp>
 
 #include "context.hpp"
 #include "luamanagerimp.hpp"
@@ -139,7 +140,8 @@ namespace MWLua
                 return LObject(getId(target));
         });
         aiPackage["sideWithTarget"] = sol::readonly_property([](const AiPackage& p) { return p.sideWithTarget(); });
-        aiPackage["destPosition"] = sol::readonly_property([](const AiPackage& p) { return p.getDestination(); });
+        aiPackage["destPosition"] = sol::readonly_property(
+            [](const AiPackage& p) -> glm::vec3 { return Misc::Convert::toGlm(p.getDestination()); });
         aiPackage["distance"] = sol::readonly_property([](const AiPackage& p) { return p.getDistance(); });
         aiPackage["duration"] = sol::readonly_property([](const AiPackage& p) { return p.getDuration(); });
         aiPackage["idle"]
