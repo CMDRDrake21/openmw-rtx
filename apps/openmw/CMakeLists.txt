@@ -807,6 +807,7 @@ target_sources(
                 mwrender/rtx/rtxstart.hpp
                 mwrender/rtx/rtxsupport.hpp
                 mwrender/rtx/rtxwindow.hpp
+                mwrender/rtx/spendsample.hpp
                 mwrender/rtx/screenwait.hpp
                 mwrender/rtx/skyreader.hpp
                 mwrender/rtx/tracedground.hpp

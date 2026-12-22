@@ -21,6 +21,7 @@ namespace MWRender
         Rtx::UpscalerChoice mUpscaler = Rtx::UpscalerChoice::Fsr;
         Rtx::ReflexMode mReflex = Rtx::ReflexMode::Off;
         bool mFrameGeneration = false;
+        std::int32_t mGeneratedFrames = 0;
         bool mIndirectLighting = true;
         std::int32_t mBounceRays = 1;
         float mDistantLandCells = 0.0f;
@@ -56,6 +57,9 @@ namespace MWRender
 
         /// `RenderProfile::mFrameGeneration`: the setting.
         bool mFrameGeneration = false;
+
+        /// `RenderProfile::mGeneratedFrames`: the setting.
+        std::uint32_t mGeneratedFrames = 0;
 
         /// `SamplingSwitches::mIndirect`: the setting.
         bool mIndirectLighting = true;

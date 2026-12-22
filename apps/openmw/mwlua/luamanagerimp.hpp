@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -76,6 +77,15 @@ namespace MWLua
         // Additionally must be called before making a save to ensure that there are no pending delayed
         // actions and the world is in a consistent state.
         void applyDelayedActions() override;
+
+        /// How long the actions scripts asked for took since this was last asked, and the longest of them.
+        struct ActionsReport
+        {
+            std::chrono::steady_clock::duration mSpent{};
+            std::chrono::steady_clock::duration mLongest{};
+            std::string mLongestName;
+        };
+        ActionsReport takeActionsReport() { return std::exchange(mActionsReport, {}); }
 
         // Available everywhere through the MWBase::LuaManager interface.
         // LuaManager queues these events and propagates to scripts on the next `update` call.
@@ -262,6 +272,7 @@ namespace MWLua
         public:
             DelayedAction(LuaUtil::LuaState* state, std::function<void()> fn, std::string_view name);
             void apply() const;
+            const std::string& getName() const { return mName; }
 
         private:
             std::string mCallerTraceback;
@@ -269,6 +280,7 @@ namespace MWLua
             std::string mName;
         };
         std::vector<DelayedAction> mActionQueue;
+        ActionsReport mActionsReport;
         std::optional<DelayedAction> mTeleportPlayerAction;
         std::vector<std::pair<std::string, MWGui::ShowInDialogueMode>> mUIMessages;
         std::vector<std::pair<std::string, Misc::Color>> mInGameConsoleMessages;

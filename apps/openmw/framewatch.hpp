@@ -23,6 +23,7 @@ namespace OMW
         Input,
         Sound,
         LuaSync,
+        LuaApply, ///< Doing what the scripts asked of the game, their widgets the most of it. A share of `LuaSync`.
         State,
         Script,
         Mechanics,
@@ -51,8 +52,9 @@ namespace OMW
 
         /// Ends the frame the main thread was in and begins the next. Called where Lua's thread stands still, as the
         /// collector's report is its own. Returns the line a long frame is worth, or nothing.
+        /// @param slowestAction what a script asked for that took the longest to do, in `slowestActionMs`.
         std::string endFrame(Clock::time_point now, const LuaUtil::CollectorReport& collector, double slowestScriptMs,
-            std::string_view slowestScript);
+            std::string_view slowestScript, double slowestActionMs = 0.0, std::string_view slowestAction = {});
 
         /// How long what the ordinary frames are made of is added up before a line tells of it: which of the processor
         /// and the card a place is held back by, which no line about a long frame says.

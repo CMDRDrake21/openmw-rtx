@@ -41,11 +41,12 @@ namespace Rtx
         /// them: a fraction of the shortest frame worth showing.
         constexpr std::chrono::microseconds sAcquireAskedEvery{ 250 };
 
-        /// The images a swapchain holds past the least the surface takes: one to draw into while the rest are shown or
-        /// wait, and four where two go out a frame.
-        std::uint32_t spareImagesFor(const PresentsFrom caller)
+        /// The images a swapchain holds past the least the surface takes, two: one to draw into while the rest are
+        /// shown or wait, and where a pacer shows `shown` a frame, those of the frame drawn and of the two on their
+        /// way.
+        std::uint32_t spareImagesFor(const PresentsFrom caller, const std::uint32_t shown)
         {
-            return caller == PresentsFrom::Pacer ? 4 : 1;
+            return caller == PresentsFrom::Pacer ? 3 * shown - 2 : 1;
         }
 
         bool hasNoExtent(const VkExtent2D extent)
@@ -134,11 +135,12 @@ namespace Rtx
     }
 
     Swapchain::Swapchain(const Device& device, const Surface& surface, VkExtent2D extent,
-        const VerticalSync verticalSync, const PresentsFrom caller)
+        const VerticalSync verticalSync, const PresentsFrom caller, const std::uint32_t shownAFrame)
         : mDevice(device)
         , mSurface(surface)
         , mVerticalSync(verticalSync)
         , mCaller(caller)
+        , mShownAFrame(shownAFrame)
     {
         const VkPhysicalDevice physical = device.getPhysicalDevice().getHandle();
         const std::optional<bool> presents = surface.supports(physical, device.getQueueFamily());
@@ -174,7 +176,7 @@ namespace Rtx
             return true;
         }
 
-        std::uint32_t images = capabilities.minImageCount + spareImagesFor(mCaller);
+        std::uint32_t images = capabilities.minImageCount + spareImagesFor(mCaller, mShownAFrame);
         if (capabilities.maxImageCount > 0)
             images = std::min(images, capabilities.maxImageCount);
 

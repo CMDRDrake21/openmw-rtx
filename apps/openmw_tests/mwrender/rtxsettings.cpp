@@ -25,6 +25,7 @@ namespace MWRender
                 .mUpscaler = Rtx::UpscalerChoice::Dlss,
                 .mReflex = Rtx::ReflexMode::Boost,
                 .mFrameGeneration = true,
+                .mGeneratedFrames = 2,
                 .mIndirectLighting = false,
                 .mBounceRays = 3,
                 .mDistantLandCells = 6.0f,
@@ -50,6 +51,7 @@ namespace MWRender
             EXPECT_EQ(derived.mUpscaler, Rtx::UpscalerChoice::Dlss);
             EXPECT_EQ(derived.mReflex, Rtx::ReflexMode::Boost);
             EXPECT_TRUE(derived.mFrameGeneration);
+            EXPECT_EQ(derived.mGeneratedFrames, 2u);
             EXPECT_FALSE(derived.mIndirectLighting);
             EXPECT_EQ(derived.mBounceRays, 3u);
             // Cells and the viewing distance, which a worldspace's grid turns into units: six of
@@ -74,6 +76,7 @@ namespace MWRender
             EXPECT_EQ(profile.mUpscaler, Rtx::UpscalerChoice::Dlss);
             EXPECT_EQ(profile.mReflex, Rtx::ReflexMode::Boost);
             EXPECT_TRUE(profile.mFrameGeneration);
+            EXPECT_EQ(profile.mGeneratedFrames, 2u);
             EXPECT_FALSE(profile.mReconstruction.mSampling.mIndirect);
             EXPECT_EQ(profile.mReconstruction.mSampling.mBounceRays, 3u);
             EXPECT_EQ(profile.mAnisotropy, 8u);

@@ -47,6 +47,7 @@ target_sources(
         mwrender/screenwait.cpp
         mwrender/searules.cpp
         mwrender/skystate.cpp
+        mwrender/spendsample.cpp
         mwrender/traceclocks.cpp
         mwrender/tracedground.cpp
         mwrender/tracedgroundcover.cpp

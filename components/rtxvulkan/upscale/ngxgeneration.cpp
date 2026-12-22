@@ -70,8 +70,6 @@ namespace Rtx::Dlss::Ngx
         };
 
         constexpr std::array sWholes{
-            Whole{ "DLSSG.MultiFrameCount", 1 },
-            Whole{ "DLSSG.MultiFrameIndex", 1 },
             Whole{ "DLSSG.ColorBuffersHDR", 0 },
             Whole{ "DLSSG.DepthInverted", 1 },
             Whole{ "DLSSG.CameraMotionIncluded", 1 },
@@ -153,6 +151,7 @@ namespace Rtx::Dlss::Ngx
         Parameter& parameters, const GenerationFrame& frame)
     {
         assert(frame.mCamera != nullptr && "a frame generated with no camera");
+        assert(frame.mIndex >= 1 && frame.mIndex <= frame.mCount && "a frame generated past the count of them");
 
         // Every `Resource*` through the `void*` slot, as Ray Reconstruction's are.
         const auto resource = [](Resource* value) { return static_cast<void*>(value); };
@@ -162,6 +161,8 @@ namespace Rtx::Dlss::Ngx
         parameters.Set("DLSSG.MVecs", resource(frame.mMotion));
         parameters.Set("DLSSG.OutputInterpolated", resource(frame.mGenerated));
         parameters.Set("DLSSG.Reset", frame.mReset ? 1u : 0u);
+        parameters.Set("DLSSG.MultiFrameCount", frame.mCount);
+        parameters.Set("DLSSG.MultiFrameIndex", frame.mIndex);
 
         const GenerationCamera& camera = *frame.mCamera;
         parameters.Set("DLSSG.CameraViewToClip", pointerTo(camera.mViewToClip));

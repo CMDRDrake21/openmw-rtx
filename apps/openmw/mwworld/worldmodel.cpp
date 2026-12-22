@@ -501,14 +501,14 @@ std::vector<MWWorld::Ptr> MWWorld::WorldModel::getAll(ESM::RefId id, ESM::RefId 
 
 std::size_t MWWorld::WorldModel::countSavedGameRecords() const
 {
-    return static_cast<std::size_t>(
-        std::count_if(mCells.begin(), mCells.end(), [](const auto& v) { return v.second.hasState(); }));
+    return static_cast<std::size_t>(std::count_if(
+        mCells.begin(), mCells.end(), [](const auto& v) { return v.second.hasState() && v.second.isChanged(); }));
 }
 
 void MWWorld::WorldModel::write(ESM::ESMWriter& writer, Loading::Listener& progress) const
 {
     for (auto& [id, cellStore] : mCells)
-        if (cellStore.hasState())
+        if (cellStore.hasState() && cellStore.isChanged())
         {
             writeCell(writer, cellStore);
             progress.increaseProgress();
@@ -556,6 +556,12 @@ bool MWWorld::WorldModel::readRecord(ESM::ESMReader& reader, std::uint32_t type)
         }
 
         state.load(reader);
+
+        // **A state that says nothing opens no cell**: an older save holds one for every cell a script ever looked
+        // through, and opening twelve thousand of them was four seconds of a load.
+        if (!reader.hasMoreSubs() && cellStore->isAuthored(state))
+            return true;
+
         cellStore->loadState(state);
 
         if (state.mHasFogOfWar)

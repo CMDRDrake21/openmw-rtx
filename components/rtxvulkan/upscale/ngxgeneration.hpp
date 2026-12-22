@@ -14,6 +14,9 @@ namespace Rtx::Dlss::Ngx
     inline constexpr const char* sGenerationMinDriverMajor = "FrameGeneration.MinDriverVersionMajor";
     inline constexpr const char* sGenerationMinDriverMinor = "FrameGeneration.MinDriverVersionMinor";
     inline constexpr const char* sGenerationFeatureInitResult = "FrameGeneration.FeatureInitResult";
+
+    /// The most frames made between two, 3 for four shown a frame. One, or no answer, is one.
+    inline constexpr const char* sGenerationCountMost = "DLSSG.MultiFrameCountMax";
     inline constexpr const char* sGenerationEstimateCallback = "DLSSG.EstimateVRAMCallback";
 
     /// What a feature is made for: the shown frame's extent and format, and the traced one's, which the depth and the
@@ -43,6 +46,10 @@ namespace Rtx::Dlss::Ngx
         /// Read as it is evaluated, and so the caller's until then.
         const GenerationCamera* mCamera = nullptr;
 
+        /// Which of how many made between the two frames this is, counted from one.
+        std::uint32_t mIndex = 1;
+        std::uint32_t mCount = 1;
+
         /// Whether the frame before is no neighbour of this one.
         bool mReset = false;
     };
@@ -51,7 +58,7 @@ namespace Rtx::Dlss::Ngx
     Result createGeneration(const Api& api, VkCommandBuffer commands, Parameter& parameters,
         const GenerationFeature& create, Handle** feature);
 
-    /// Sets once what no frame moves, on the map every evaluation is handed: one frame generated between two, every
+    /// Sets once what no frame moves, on the map every evaluation is handed: every
     /// image whole, and what the renderer never has (a lens, a jitter in its vectors, a high dynamic range).
     void setGenerationConstants(Parameter& parameters);
 

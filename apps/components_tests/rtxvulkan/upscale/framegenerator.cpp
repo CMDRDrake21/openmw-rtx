@@ -127,7 +127,7 @@ namespace Rtx
                                           .mCamera = camera,
                                           .mReset = refuses }),
                             !refuses);
-                        generator.getGenerated().transition(commands, Use::sBlitRead, PresentTarget::sResting);
+                        generator.getGenerated(1).front().transition(commands, Use::sBlitRead, PresentTarget::sResting);
                         target.getShown().transition(commands, Use::sBlitRead, PresentTarget::sResting);
                     });
                 }
@@ -140,6 +140,45 @@ namespace Rtx
                 EXPECT_EQ(core.mStanding, 1);
             }
             EXPECT_EQ(core.mStanding, 0) << "a generator that goes lets its feature go";
+        }
+
+        /// **As many are made as the card says and as were asked, whichever is the fewer**, each an evaluation and an
+        /// image of its own.
+        TEST_F(RtxFrameGeneratorTest, severalFramesAreMadeWhereTheCardMakesThem)
+        {
+            const Device& device = getDevice();
+            const VkExtent2D output{ 64, 32 };
+            const VkExtent2D render{ 32, 16 };
+            PresentTarget target;
+            target.resize(device, output.width, output.height);
+            const Image depth = guide(device, render, toVulkanFormat(RR_DEPTH_FORMAT), "depth");
+            const Image motion = guide(device, render, toVulkanFormat(RR_MOTION_FORMAT), "motion");
+
+            FakeCore core;
+            core.mCapabilities.Set("FrameGeneration.Available", std::int32_t{ 1 });
+            const Ngx::Api api = apiOf(core);
+            EXPECT_EQ(FrameGenerator(device, api, 3).getMost(), 1u) << "a card that says nothing of several makes one";
+
+            core.mCapabilities.Set("DLSSG.MultiFrameCountMax", 5u);
+            EXPECT_EQ(FrameGenerator(device, api, 2).getMost(), 2u);
+            FrameGenerator generator(device, api, 9);
+            ASSERT_EQ(generator.getMost(), 3u);
+            generator.prepare(render, output);
+
+            const GenerationCamera camera{};
+            device.getPool().submitAndWait([&](const VkCommandBuffer commands) {
+                target.getShown().transition(commands, PresentTarget::sResting, Use::sBlitRead);
+                EXPECT_TRUE(generator.record(commands,
+                    FrameGenerator::Inputs{ .mShown = target.getShown(),
+                        .mPicture = target.getPicture(),
+                        .mGuides = UpscaleGuides{ .mDepth = depth, .mMotion = motion },
+                        .mCamera = camera,
+                        .mCount = 3 }));
+                for (const Image& made : generator.getGenerated(3))
+                    made.transition(commands, Use::sBlitRead, PresentTarget::sResting);
+                target.getShown().transition(commands, Use::sBlitRead, PresentTarget::sResting);
+            });
+            EXPECT_EQ(core.mEvaluated, 3);
         }
 
         /// **What refuses says why and leaves nothing standing**: a card or a library the capabilities call

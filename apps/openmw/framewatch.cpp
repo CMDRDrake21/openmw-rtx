@@ -17,6 +17,7 @@ namespace OMW
             "input",
             "sound",
             "scripts on the main thread",
+            "of it doing what they asked",
             "saving and loading",
             "Morrowind's own scripts",
             "mechanics and AI",
@@ -75,7 +76,8 @@ namespace OMW
     }
 
     std::string FrameWatch::endFrame(Clock::time_point now, const LuaUtil::CollectorReport& collector,
-        double slowestScriptMs, std::string_view slowestScript)
+        double slowestScriptMs, std::string_view slowestScript, const double slowestActionMs,
+        const std::string_view slowestAction)
     {
         std::array<double, static_cast<std::size_t>(FramePart::Number)> parts{};
         std::ranges::transform(mParts, parts.begin(),
@@ -104,7 +106,9 @@ namespace OMW
         std::vector<std::size_t> order;
         for (std::size_t part = 0; part < beside; ++part)
         {
-            other -= parts[part];
+            // A share of the part before it, which holds it already.
+            if (part != static_cast<std::size_t>(FramePart::LuaApply))
+                other -= parts[part];
             if (parts[part] >= sSmallMs)
                 order.push_back(part);
         }
@@ -123,6 +127,8 @@ namespace OMW
         line += std::format(" | {} {:.1f}", sNames[beside], parts[beside]);
         if (!slowestScript.empty())
             line += std::format(", the slowest call {:.1f} in {}", slowestScriptMs, slowestScript);
+        if (slowestActionMs >= sSmallMs)
+            line += std::format(", the slowest thing asked {:.1f} for {}", slowestActionMs, slowestAction);
         line += std::format(
             " | collector: {:.1f} in {} steps, the longest {:.1f} ({}), {} userdata at the last stop, {} MB",
             toMs(collector.mSpent), collector.mSteps, toMs(collector.mLongestStep), collector.mLongestPhase,

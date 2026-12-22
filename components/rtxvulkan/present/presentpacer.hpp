@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -20,10 +21,10 @@ namespace Rtx
     class Latency;
     class PresentFence;
 
-    /// The thread that shows a run's frames where some of them are generated: the generated frame the moment the device
-    /// has made it, and the real one half a frame's step after (`GenerationPacing`). **A thread of its own**, so the
-    /// game draws the next frame while the last waits for its moment, and every present of the run goes through it, so
-    /// none overtakes another.
+    /// The thread that shows a run's frames where some of them are generated: the first generated frame the moment the
+    /// device has made it, and the rest, the real one last, evenly over the frame's step (`GenerationPacing`). **A
+    /// thread of its own**, so the game draws the next frame while the last waits for its moment, and every present of
+    /// the run goes through it, so none overtakes another.
     class PresentPacer
     {
     public:
@@ -39,11 +40,12 @@ namespace Rtx
 
         struct Batch
         {
-            /// Shown ahead of the real frame, or nothing.
-            std::optional<Shown> mGenerated;
+            /// Shown ahead of the real frame, in their order: the first `mGeneratedCount` of them.
+            std::array<Shown, GenerationCount::sMost> mGenerated{};
+            std::uint32_t mGeneratedCount = 0;
             Shown mReal;
 
-            /// What the submit that fills both images signals on the device's timeline.
+            /// What the submit that fills every image signals on the device's timeline.
             std::uint64_t mFilled = 0;
 
             /// What the real frame's present carries (`Swapchain::passId`).
@@ -73,6 +75,9 @@ namespace Rtx
     private:
         void run();
         Presented present(const Batch& batch);
+
+        /// Stands until `moment`, or not at all where it has passed.
+        static void awaitMoment(GenerationPacing::Clock::time_point moment);
 
         /// The batches on their way at the most: one waiting for its moment and one behind it.
         static constexpr std::size_t sBacklog = 2;

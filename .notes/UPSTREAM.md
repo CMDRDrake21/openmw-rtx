@@ -838,3 +838,11 @@ in the renderer's own folders; of upstream's files:
   work): `DialogueInfos` in `mwlua/dialoguebindings.cpp` keeps the last line's place, where a search of one long
   record stopped the frame for 0.7 s a script. And `AiPackage.destPosition` in `mwlua/localscripts.cpp` is a
   `glm::vec3` as every other vector a script is handed, where it was the `osg::Vec3f` no script could read.
+- **A saved game holds no cell that says nothing** (the user's yes for the load and the stutters): `CellStore::isChanged`
+  and `isAuthored`, asked by `WorldModel::write`, `countSavedGameRecords` and `readRecord`. A script that looks through
+  every cell raises `hasState` on each; one save held 12104 cells, 11702 of them saying nothing, and a load opened every
+  one of them, 4.4 s of it.
+- `LuaManager::clear` stops its five whole collections once one past the first freed nothing, and times the actions
+  scripts ask for, whose longest `OMW::FrameWatch` names.
+- `[RTX] generated frames` is a setting beside `frame generation`: how many frames DLSS makes between two, or as many as
+  the screen has refreshes for.

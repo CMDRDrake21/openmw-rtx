@@ -170,8 +170,11 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         }
         // Lua's thread stands still here, and the frame before this one is whole.
         const LuaUtil::SlowestCall slowest = LuaUtil::LuaState::takeSlowestCall();
-        if (const std::string line = mFrameWatch.endFrame(
-                FrameWatch::Clock::now(), mLuaManager->getCollector().takeReport(), slowest.mMs, slowest.mScript);
+        const MWLua::LuaManager::ActionsReport asked = mLuaManager->takeActionsReport();
+        mFrameWatch.add(FramePart::LuaApply, asked.mSpent);
+        if (const std::string line
+            = mFrameWatch.endFrame(FrameWatch::Clock::now(), mLuaManager->getCollector().takeReport(), slowest.mMs,
+                slowest.mScript, std::chrono::duration<double, std::milli>(asked.mLongest).count(), asked.mLongestName);
             !line.empty())
             Log(Debug::Info) << line;
 

@@ -1,9 +1,12 @@
 #pragma once
 
+#include <array>
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <vulkan/vulkan_core.h>
@@ -14,6 +17,7 @@
 #include <components/rtxvulkan/device/handles.hpp>
 #include <components/rtxvulkan/device/memory/imageuse.hpp>
 
+#include "generationpacing.hpp"
 #include "latency.hpp"
 #include "latencymarks.hpp"
 #include "presentfence.hpp"
@@ -45,10 +49,12 @@ namespace Rtx
         /// @param surface the window's, which the device was chosen to present to: this one's from
         ///        here on, which a rebuild makes again where it was lost.
         /// @param reflex how NVIDIA Reflex paces the frames, where the device took it; `Off` for none.
-        /// @param caller whose thread shows them: `PresentsFrom::Pacer` for a run whose frames may have one generated
+        /// @param caller whose thread shows them: `PresentsFrom::Pacer` for a run whose frames may have some generated
         ///        ahead of them (`presentBehind`).
+        /// @param generated how many of those a frame has at the most, which the swapchain holds images for.
         Presenter(const Device& device, std::unique_ptr<Surface> surface, SDL_Window* window, VerticalSync verticalSync,
-            ReflexMode reflex = ReflexMode::Off, PresentsFrom caller = PresentsFrom::Caller);
+            ReflexMode reflex = ReflexMode::Off, PresentsFrom caller = PresentsFrom::Caller,
+            std::uint32_t generated = 1);
         ~Presenter();
 
         /// Blits `frame` onto the next swapchain image where `Misc::present` places it, black beside
@@ -71,27 +77,32 @@ namespace Rtx
                 return false;
 
             first(taken->mRecording.get());
-            hand(std::move(*taken), frame, frameAt, nullptr);
+            hand(std::move(*taken), frame, frameAt, {});
             return true;
         }
 
-        /// As `present`, with `generated` shown ahead of `frame`, each on an image of its own and the two evenly apart
-        /// (`PresentPacer`). `first` also makes `generated`, leaves it in `Use::sBlitRead` and answers whether it did:
-        /// where it did not, `frame` stands in its place. **Where the swapchain gave one image, or `generated` is
-        /// null, `frame` alone is shown.** Of a presenter whose caller is `PresentsFrom::Pacer`.
+        /// As `present`, with `generated` shown ahead of `frame` in their order, each on an image of its own and all
+        /// evenly apart (`PresentPacer`). `first` also makes them, leaves them in `Use::sBlitRead` and answers whether
+        /// it did: where it did not, `frame` stands in the place of each. **Where the swapchain gave fewer images, the
+        /// last of `generated` are not shown**, and `frame` always is. Of a presenter whose caller is
+        /// `PresentsFrom::Pacer`.
         template <class First>
         [[nodiscard]] bool presentBehind(
-            const Image* const generated, const Image& frame, const ImageUse& frameAt, First&& first)
+            const std::span<const Image> generated, const Image& frame, const ImageUse& frameAt, First&& first)
         {
             assert(mPacer != nullptr && "a generated frame handed to a presenter with no thread to pace it");
-            std::optional<Taken> taken = take(generated != nullptr ? 2 : 1);
+            std::optional<Taken> taken = take(static_cast<std::uint32_t>(generated.size()) + 1);
             if (!taken.has_value())
                 return false;
 
             const bool made = first(taken->mRecording.get());
-            hand(std::move(*taken), frame, frameAt, made ? generated : &frame);
+            hand(std::move(*taken), frame, frameAt, made ? generated : std::span<const Image>());
             return true;
         }
+
+        /// How often the screen the window stands on is drawn a second, or nought where nobody says. Asked of the
+        /// window system once a second, which a window moved to another screen is met by.
+        double getRefreshRate();
 
         /// Holds the next frame's input back, on a swapchain that stands: for as long as the driver says where Reflex
         /// paces the frames (`Latency::sleep`), and else to two presents behind the screen (`Swapchain::awaitLatency`).
@@ -146,31 +157,33 @@ namespace Rtx
         /// A swapchain image acquired, and the slot whose semaphore says when it is ours.
         struct TakenImage
         {
-            std::uint32_t mIndex;
-            std::uint32_t mAcquisition;
+            std::uint32_t mIndex = 0;
+            std::uint32_t mAcquisition = 0;
         };
 
-        /// What a present writes: one image, or two, and the command buffer open on the first.
+        /// The images a present writes at the most.
+        static constexpr std::uint32_t sImagesMost = GenerationCount::sMost + 1;
+
+        /// What a present writes: the first `mCount` images, in the order they are shown and the real frame's last, and
+        /// the command buffer open on the first.
         struct Taken
         {
             Recording mRecording;
-            TakenImage mFirst;
-            std::optional<TakenImage> mSecond;
+            std::array<TakenImage, sImagesMost> mImages{};
+            std::uint32_t mCount = 0;
         };
 
         /// Takes the next acquire slot and swapchain image once both are free; nothing where the swapchain no longer
         /// matches the window, or gave none.
         std::optional<TakenImage> takeImage();
 
-        /// `takeImage`, once or twice over, and the first image's command buffer opened. One image where it gave no
-        /// second.
+        /// `takeImage`, `images` times over, and the first image's command buffer opened. Fewer where it gave no more.
         std::optional<Taken> take(std::uint32_t images);
 
         /// Records the blit of `frame` into what `take` opened, submits it and queues the present.
-        /// @param ahead what goes on the first of two images, in `Use::sBlitRead`; `frame` itself where nothing else
-        /// was
-        ///        made for it, and null for one image.
-        void hand(Taken held, const Image& frame, const ImageUse& frameAt, const Image* ahead);
+        /// @param ahead what goes on the images before the last, in `Use::sBlitRead`; `frame` itself where nothing else
+        ///        was made for one.
+        void hand(Taken held, const Image& frame, const ImageUse& frameAt, std::span<const Image> ahead);
 
         /// Records `source`, in `Use::sBlitRead`, onto a swapchain image where `Misc::present` places it.
         void blitOnto(VkCommandBuffer commands, std::uint32_t index, const Image& source) const;
@@ -207,6 +220,11 @@ namespace Rtx
         void remakeSurface(VkExtent2D extent);
 
         const Device& mDevice;
+
+        /// The caller's, which outlives this: asked alone which screen it stands on.
+        SDL_Window* const mWindow;
+        double mRefreshRate = 0.0;
+        std::optional<std::chrono::steady_clock::time_point> mRefreshAsked;
 
         /// The extent the swapchain was last made for, as the window asked and not as the surface
         /// granted: a surface that fixes or clamps its own extent grants another, and compared with

@@ -1,9 +1,13 @@
 #include "framegenerator.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <format>
+#include <span>
 #include <string>
+
+#include <volk.h>
 
 #include <components/crashcatcher/crashnote.hpp>
 #include <components/debug/debuglog.hpp>
@@ -70,7 +74,7 @@ namespace Rtx
         }
     }
 
-    FrameGenerator::FrameGenerator(const Device& device, const Ngx::Api& api)
+    FrameGenerator::FrameGenerator(const Device& device, const Ngx::Api& api, const std::uint32_t asked)
         : mDevice(device)
         , mApi(api)
         , mCapabilities(api, api.GetCapabilityParameters, "capabilities")
@@ -79,6 +83,13 @@ namespace Rtx
         std::int32_t available = 0;
         if (Ngx::failed(mCapabilities.get().Get(Ngx::sGenerationAvailable, &available)) || available == 0)
             throw UpscalerRefused(refusalOf(mCapabilities.get()));
+
+        std::uint32_t most = 0;
+        if (Ngx::failed(mCapabilities.get().Get(Ngx::sGenerationCountMost, &most)))
+            most = 1;
+        mMost = std::clamp(std::min(most, asked), 1u, GenerationCount::sMost);
+        Log(Debug::Info) << "Frame generation: the card makes up to " << std::max(most, 1u)
+                         << " frames between two of the game's, and up to " << mMost << " are asked of it";
 
         mParameters.get().Set(Ngx::sFreeMemoryOnRelease, 1);
         Ngx::setGenerationConstants(mParameters.get());
@@ -108,7 +119,8 @@ namespace Rtx
                 output.height, render.width, render.height, Dlss::resultText(result)));
         }
 
-        mGenerated = Image(MemoryUse::Frame, mDevice, generatedDescription(output), "generated");
+        for (std::uint32_t at = 0; at < mMost; ++at)
+            mGenerated[at] = Image(MemoryUse::Frame, mDevice, generatedDescription(output), "generated");
         mRender = render;
         mOutput = output;
         mHeld = featureBytesAt(render, output);
@@ -119,7 +131,8 @@ namespace Rtx
         if (mFeature != nullptr)
             mApi.ReleaseFeature(mFeature);
         mFeature = nullptr;
-        mGenerated = Image();
+        for (Image& generated : mGenerated)
+            generated = Image();
         mHeld = 0;
     }
 
@@ -138,7 +151,7 @@ namespace Rtx
 
     VkDeviceSize FrameGenerator::bytesAt(const VkExtent2D render, const VkExtent2D output) const
     {
-        return featureBytesAt(render, output) + Image::bytesFor(mDevice, generatedDescription(output));
+        return featureBytesAt(render, output) + mMost * Image::bytesFor(mDevice, generatedDescription(output));
     }
 
     bool FrameGenerator::record(const VkCommandBuffer commands, const Inputs& inputs)
@@ -146,13 +159,16 @@ namespace Rtx
         assert(isBuilt() && "a frame generated before `prepare`");
         assert(inputs.mShown.getWidth() == mOutput.width && inputs.mGuides.mDepth.getWidth() == mRender.width
             && "a frame generated of images of another extent");
+        assert(inputs.mCount >= 1 && inputs.mCount <= mMost && "more frames generated than there are images for");
+        const std::span<const Image> made = getGenerated(inputs.mCount);
 
         // The guides stand where the upscale left them, which is where this reads them.
         {
             Barriers barriers(commands);
             inputs.mShown.addTransition(barriers, Use::sBlitRead, Dlss::sNgxRead);
             inputs.mPicture.addTransition(barriers, Use::sAnyGeneral, Dlss::sNgxRead);
-            mGenerated.addTransition(barriers, Use::sUndefined, Dlss::sNgxWrite);
+            for (const Image& generated : made)
+                generated.addTransition(barriers, Use::sUndefined, Dlss::sNgxWrite);
             barriers.flush();
         }
 
@@ -160,23 +176,54 @@ namespace Rtx
         Ngx::Resource picture = Dlss::viewOf(inputs.mPicture, false);
         Ngx::Resource depth = Dlss::viewOf(inputs.mGuides.mDepth, false);
         Ngx::Resource motion = Dlss::viewOf(inputs.mGuides.mMotion, false);
-        Ngx::Resource generated = Dlss::viewOf(mGenerated, true);
-
         const Crash::NoteScope noted("generating a frame at {}x{}", mOutput.width, mOutput.height);
-        const Ngx::Result result = Ngx::evaluateGeneration(mApi, commands, mFeature, mParameters.get(),
-            Ngx::GenerationFrame{ .mShown = &shown,
-                .mPicture = &picture,
-                .mDepth = &depth,
-                .mMotion = &motion,
-                .mGenerated = &generated,
-                .mCamera = &inputs.mCamera,
-                .mReset = inputs.mReset });
+        Ngx::Result result = Ngx::Result::Success;
+        for (std::uint32_t at = 0; at < inputs.mCount && !Ngx::failed(result); ++at)
+        {
+            // What one evaluation left in the feature's own memory the next reads.
+            if (at > 0)
+            {
+                constexpr VkMemoryBarrier2 between{
+                    .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                    .pNext = nullptr,
+                    .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+                    .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                };
+                const VkDependencyInfo waits{
+                    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                    .pNext = nullptr,
+                    .dependencyFlags = 0,
+                    .memoryBarrierCount = 1,
+                    .pMemoryBarriers = &between,
+                    .bufferMemoryBarrierCount = 0,
+                    .pBufferMemoryBarriers = nullptr,
+                    .imageMemoryBarrierCount = 0,
+                    .pImageMemoryBarriers = nullptr,
+                };
+                vkCmdPipelineBarrier2(commands, &waits);
+            }
+
+            Ngx::Resource generated = Dlss::viewOf(made[at], true);
+            result = Ngx::evaluateGeneration(mApi, commands, mFeature, mParameters.get(),
+                Ngx::GenerationFrame{ .mShown = &shown,
+                    .mPicture = &picture,
+                    .mDepth = &depth,
+                    .mMotion = &motion,
+                    .mGenerated = &generated,
+                    .mCamera = &inputs.mCamera,
+                    .mIndex = at + 1,
+                    .mCount = inputs.mCount,
+                    .mReset = inputs.mReset });
+        }
 
         {
             Barriers barriers(commands);
             inputs.mShown.addTransition(barriers, Dlss::sNgxRead, Use::sBlitRead);
             inputs.mPicture.addTransition(barriers, Dlss::sNgxRead, Use::sAnyGeneral);
-            mGenerated.addTransition(barriers, Dlss::sNgxWrite, Use::sBlitRead);
+            for (const Image& generated : made)
+                generated.addTransition(barriers, Dlss::sNgxWrite, Use::sBlitRead);
             barriers.flush();
         }
 

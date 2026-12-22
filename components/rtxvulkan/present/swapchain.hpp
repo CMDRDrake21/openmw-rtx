@@ -100,8 +100,9 @@ namespace Rtx
     public:
         /// @param surface what the images are presented to, which outlives this.
         /// @param caller whose thread presents.
+        /// @param shownAFrame how many images a frame of a pacer's is shown on at the most.
         Swapchain(const Device& device, const Surface& surface, VkExtent2D extent, VerticalSync verticalSync,
-            PresentsFrom caller);
+            PresentsFrom caller, std::uint32_t shownAFrame = 2);
 
         /// Takes the next image into `index` where the answer is `Image`.
         Acquired acquire(VkSemaphore ready, std::uint32_t& index);
@@ -189,6 +190,7 @@ namespace Rtx
         PresentIds mIds;
 
         const PresentsFrom mCaller;
+        const std::uint32_t mShownAFrame;
 
         /// Vulkan leaves two threads on one swapchain to the caller: an acquire, a present and a mark each hold it.
         mutable std::mutex mHeld;

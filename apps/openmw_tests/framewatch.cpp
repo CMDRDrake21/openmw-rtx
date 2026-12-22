@@ -44,6 +44,21 @@ namespace
         EXPECT_THAT(line,
             HasSubstr("[Frame] 180 ms where 16 is usual: waiting for the scripts 150.0, picture 12.0, elsewhere 17.0"));
         EXPECT_THAT(line, HasSubstr("scripts beside 160.0, the slowest call 141.2 in L@0x1[scripts/heavy.lua]"));
+        EXPECT_THAT(line, Not(HasSubstr("the slowest thing asked")));
+    }
+
+    /// What the scripts asked for is a share of their part, and is counted once.
+    TEST_F(FrameWatchTest, namesWhatTheScriptsAskedFor)
+    {
+        for (std::int32_t i = 0; i < 100; ++i)
+            frame(16ms);
+        mWatch.add(OMW::FramePart::LuaSync, 170ms);
+        mWatch.add(OMW::FramePart::LuaApply, 120ms);
+        mNow += 180ms;
+        const std::string line = mWatch.endFrame(mNow, mCollector, 7.8, "a script", 90.0, "Create UI");
+        EXPECT_THAT(
+            line, HasSubstr("scripts on the main thread 170.0, of it doing what they asked 120.0, elsewhere 10.0"));
+        EXPECT_THAT(line, HasSubstr("the slowest call 7.8 in a script, the slowest thing asked 90.0 for Create UI"));
     }
 
     TEST_F(FrameWatchTest, tellsWhatTheOrdinaryFramesAreMadeOf)

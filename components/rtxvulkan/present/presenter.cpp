@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -41,11 +42,13 @@ namespace Rtx
     }
 
     Presenter::Presenter(const Device& device, std::unique_ptr<Surface> surface, SDL_Window* window,
-        const VerticalSync verticalSync, const ReflexMode reflex, const PresentsFrom caller)
+        const VerticalSync verticalSync, const ReflexMode reflex, const PresentsFrom caller,
+        const std::uint32_t generated)
         : mDevice(device)
+        , mWindow(window)
         , mAsked(drawableSize(window))
         , mSurface(std::move(surface))
-        , mSwapchain(device, *mSurface, mAsked, verticalSync, caller)
+        , mSwapchain(device, *mSurface, mAsked, verticalSync, caller, generated + 1)
         , mLatency(
               reflex != ReflexMode::Off && device.hasLowLatency() ? std::make_unique<Latency>(device, reflex) : nullptr)
     {
@@ -283,17 +286,23 @@ namespace Rtx
 
     std::optional<Presenter::Taken> Presenter::take(const std::uint32_t images)
     {
-        assert((images == 1 || images == 2) && "a present of no image, or of more than a pair");
+        assert(images >= 1 && images <= sImagesMost && "a present of no image, or of more than one holds");
         collectPaced();
 
         const std::optional<TakenImage> first = takeImage();
         if (!first.has_value())
             return std::nullopt;
 
-        const std::optional<TakenImage> second = images == 2 ? takeImage() : std::nullopt;
-        return Taken{
-            .mRecording = mDevice.getPool().begin(mCommands[first->mIndex]), .mFirst = *first, .mSecond = second
-        };
+        Taken taken{ .mRecording = mDevice.getPool().begin(mCommands[first->mIndex]) };
+        taken.mImages[taken.mCount++] = *first;
+        while (taken.mCount < images)
+        {
+            const std::optional<TakenImage> next = takeImage();
+            if (!next.has_value())
+                break;
+            taken.mImages[taken.mCount++] = *next;
+        }
+        return taken;
     }
 
     std::optional<Presenter::TakenImage> Presenter::takeImage()
@@ -400,12 +409,24 @@ namespace Rtx
         handed.flush();
     }
 
-    void Presenter::hand(Taken held, const Image& frame, const ImageUse& frameAt, const Image* const ahead)
+    double Presenter::getRefreshRate()
     {
-        assert((!held.mSecond.has_value() || ahead != nullptr) && "a second image taken for nothing");
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        if (mRefreshAsked.has_value() && now - *mRefreshAsked < std::chrono::seconds(1))
+            return mRefreshRate;
 
-        // The first image goes to the screen first, so it is the generated frame's where there are two.
-        const TakenImage& real = held.mSecond.has_value() ? *held.mSecond : held.mFirst;
+        mRefreshAsked = now;
+        const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(mWindow));
+        mRefreshRate = mode != nullptr ? static_cast<double>(mode->refresh_rate) : 0.0;
+        return mRefreshRate;
+    }
+
+    void Presenter::hand(Taken held, const Image& frame, const ImageUse& frameAt, const std::span<const Image> ahead)
+    {
+        // The images go to the screen in the order they were taken, so the real frame's is the last.
+        const std::span<const TakenImage> images = std::span(held.mImages).first(held.mCount);
+        const std::span<const TakenImage> before = images.first(images.size() - 1);
+        const TakenImage& real = images.back();
         Recording& recording = held.mRecording;
         const VkCommandBuffer commands = recording.get();
 
@@ -417,8 +438,8 @@ namespace Rtx
             taken.flush();
         }
 
-        if (held.mSecond.has_value())
-            blitOnto(commands, held.mFirst.mIndex, *ahead);
+        for (std::size_t at = 0; at < before.size(); ++at)
+            blitOnto(commands, before[at].mIndex, at < ahead.size() ? ahead[at] : frame);
         blitOnto(commands, real.mIndex, frame);
 
         // Back where the next frame's passes expect to find it.
@@ -438,20 +459,18 @@ namespace Rtx
                 .deviceIndex = 0,
             };
         };
-        std::array<VkSemaphoreSubmitInfo, 2> waits{};
-        std::array<VkSemaphoreSubmitInfo, 2> signals{};
-        std::size_t images = 0;
-        const auto carry = [&](const TakenImage& image) {
-            waits[images]
+        std::array<VkSemaphoreSubmitInfo, sImagesMost> waits{};
+        std::array<VkSemaphoreSubmitInfo, sImagesMost> signals{};
+        std::size_t carried = 0;
+        for (const TakenImage& image : images)
+        {
+            waits[carried]
                 = semaphoreOf(mAcquiring[image.mAcquisition].mSemaphore.get(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
-            signals[images] = semaphoreOf(mImages[image.mIndex].mRendered.get(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-            ++images;
-        };
-        carry(held.mFirst);
-        if (held.mSecond.has_value())
-            carry(*held.mSecond);
+            signals[carried] = semaphoreOf(mImages[image.mIndex].mRendered.get(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+            ++carried;
+        }
         const std::uint64_t blitted
-            = std::move(recording).submit(std::span(waits).first(images), std::span(signals).first(images));
+            = std::move(recording).submit(std::span(waits).first(carried), std::span(signals).first(carried));
 
         const auto handOver = [&](const TakenImage& image) {
             mAcquiring[image.mAcquisition].mBlit = blitted;
@@ -466,9 +485,9 @@ namespace Rtx
             = [&](const VkLatencyMarkerNV marker, const std::uint64_t id) { mSwapchain.mark(*mLatency, marker, id); };
         const std::uint64_t id = mSwapchain.passId(mLatency != nullptr ? mMarks.present(mark) : 0);
 
-        PresentPacer::Batch batch{ .mGenerated = std::nullopt, .mReal = {}, .mFilled = blitted, .mId = id };
-        if (held.mSecond.has_value())
-            batch.mGenerated = handOver(held.mFirst);
+        PresentPacer::Batch batch{ .mReal = {}, .mFilled = blitted, .mId = id };
+        for (const TakenImage& image : before)
+            batch.mGenerated[batch.mGeneratedCount++] = handOver(image);
         batch.mReal = handOver(real);
         if (mPacer != nullptr)
             mPacer->show(batch);

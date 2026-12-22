@@ -26,6 +26,7 @@ namespace MWRender
             .mUpscaler = Settings::rtx().mUpscaler.get(),
             .mReflex = Settings::rtx().mReflex.get(),
             .mFrameGeneration = Settings::rtx().mFrameGeneration,
+            .mGeneratedFrames = Settings::rtx().mGeneratedFrames,
             .mIndirectLighting = Settings::rtx().mIndirectLighting,
             .mBounceRays = Settings::rtx().mBounceRays,
             .mDistantLandCells = Settings::rtx().mDistantLandCells,
@@ -60,6 +61,7 @@ namespace MWRender
             .mUpscaler = values.mUpscaler,
             .mReflex = Rtx::reflexUnder(values.mReflex, values.mFrameGeneration),
             .mFrameGeneration = values.mFrameGeneration,
+            .mGeneratedFrames = static_cast<std::uint32_t>(std::max(values.mGeneratedFrames, 0)),
             .mIndirectLighting = values.mIndirectLighting,
             .mBounceRays = static_cast<std::uint32_t>(values.mBounceRays),
             .mMirror = {
@@ -82,6 +84,7 @@ namespace MWRender
         profile.mUpscaler = mUpscaler;
         profile.mReflex = mReflex;
         profile.mFrameGeneration = mFrameGeneration;
+        profile.mGeneratedFrames = mGeneratedFrames;
         profile.mReconstruction.mSampling.mIndirect = mIndirectLighting;
         profile.mReconstruction.mSampling.mBounceRays = mBounceRays;
         profile.mAnisotropy = mAnisotropy;

@@ -170,7 +170,8 @@ namespace Rtx
                 return refuse("the driver has no NGX core");
             try
             {
-                return std::make_unique<FrameGenerator>(device, *api);
+                const std::uint32_t asked = options.mRun.mProfile.mGeneratedFrames;
+                return std::make_unique<FrameGenerator>(device, *api, asked != 0 ? asked : GenerationCount::sMost);
             }
             catch (const UpscalerRefused& refused)
             {
@@ -270,7 +271,8 @@ namespace Rtx
         if (options.mWindow != nullptr)
             mPresenter
                 = std::make_unique<Presenter>(mDevice, std::move(mSurface), options.mWindow, options.mVerticalSync,
-                    mProfile.mReflex, mGenerator != nullptr ? PresentsFrom::Pacer : PresentsFrom::Caller);
+                    mProfile.mReflex, mGenerator != nullptr ? PresentsFrom::Pacer : PresentsFrom::Caller,
+                    mGenerator != nullptr ? mGenerator->getMost() : 1);
         if (mGenerator != nullptr)
             mUpscaler.keepGuides();
 
@@ -911,14 +913,20 @@ namespace Rtx
         // **Evaluated even where nothing is shown of it**, at a cut and after a frame the generator never saw: the
         // frame starts the history the next is generated against, and what comes of it is a copy.
         const bool reset = toGenerate->mPastLost || toGenerate->mTrace != mGeneratedTrace + 1;
+        // A count the player named is held, and none is what the screen has room for.
+        const std::uint32_t most = mGenerator->getMost();
+        const std::uint32_t wished
+            = mGenerationCount.choose(GenerationCount::Clock::now(), mPresenter->getRefreshRate(), most);
+        const std::uint32_t count = mProfile.mGeneratedFrames != 0 ? most : wished;
         bool refused = false;
         const bool presented = mGui.presentBehind(*mPresenter, picture, shown,
-            reset ? nullptr : &mGenerator->getGenerated(), [&](const VkCommandBuffer commands) {
+            reset ? std::span<const Image>() : mGenerator->getGenerated(count), [&](const VkCommandBuffer commands) {
                 refused = !mGenerator->record(commands,
                     FrameGenerator::Inputs{ .mShown = shown,
                         .mPicture = picture,
                         .mGuides = *guides,
                         .mCamera = toGenerate->mCamera,
+                        .mCount = count,
                         .mReset = reset });
                 return !refused;
             });

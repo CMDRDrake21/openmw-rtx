@@ -103,15 +103,22 @@ namespace Rtx
         }
     }
 
+    void PresentPacer::awaitMoment(const GenerationPacing::Clock::time_point moment)
+    {
+        const GenerationPacing::Clock::duration left = moment - GenerationPacing::Clock::now();
+        if (left > GenerationPacing::Clock::duration::zero())
+            SDL_DelayPrecise(static_cast<Uint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(left).count()));
+    }
+
     Presented PresentPacer::present(const Batch& batch)
     {
         Presented came = Presented::Shown;
-        if (batch.mGenerated.has_value())
-        {
-            // Queued ahead of the device's finishing it, which its semaphore waits for: no moment is lost between.
-            const Shown& generated = *batch.mGenerated;
-            came = mSwapchain.present(generated.mFinished, generated.mIndex, generated.mPresented, 0);
-        }
+        const auto showGenerated = [&](const Shown& generated) {
+            came = std::max(came, mSwapchain.present(generated.mFinished, generated.mIndex, generated.mPresented, 0));
+        };
+        // Queued ahead of the device's finishing it, which its semaphore waits for: no moment is lost between.
+        if (batch.mGeneratedCount > 0)
+            showGenerated(batch.mGenerated.front());
 
         // **The host's own read of the clock's semaphore, past `Timeline`**, which is the device's thread's.
         const VkSemaphore timeline = mDevice.getTimeline().getHandle();
@@ -126,9 +133,15 @@ namespace Rtx
         checkVk(mDevice, vkWaitSemaphores(mDevice.getHandle(), &filled, sPatience), "vkWaitSemaphores");
 
         const GenerationPacing::Clock::time_point finished = GenerationPacing::Clock::now();
-        const GenerationPacing::Clock::duration after = mPacing.finished(finished);
-        if (batch.mGenerated.has_value() && after > GenerationPacing::Clock::duration::zero())
-            SDL_DelayPrecise(static_cast<Uint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(after).count()));
+        const GenerationPacing::Clock::duration apart = mPacing.finished(finished, batch.mGeneratedCount);
+        // Each by the moment the device finished and not by the present before it, so a late one moves no other.
+        for (std::uint32_t at = 1; at < batch.mGeneratedCount; ++at)
+        {
+            awaitMoment(finished + apart * at);
+            showGenerated(batch.mGenerated[at]);
+        }
+        if (batch.mGeneratedCount > 0)
+            awaitMoment(finished + apart * batch.mGeneratedCount);
 
         if (mLatency != nullptr && batch.mId != 0)
             mSwapchain.mark(*mLatency, VK_LATENCY_MARKER_OUT_OF_BAND_PRESENT_START_NV, batch.mId);
@@ -138,7 +151,7 @@ namespace Rtx
             mSwapchain.mark(*mLatency, VK_LATENCY_MARKER_OUT_OF_BAND_PRESENT_END_NV, batch.mId);
 
         if (const std::optional<ShownCount::Rates> rates
-            = mCount.add(GenerationPacing::Clock::now(), batch.mGenerated.has_value() ? 1 : 0))
+            = mCount.add(GenerationPacing::Clock::now(), batch.mGeneratedCount))
             Log(Debug::Info) << std::format(
                 "Frame generation: {:.1f} real frames a second, {:.1f} shown", rates->mReal, rates->mShown);
         return came;

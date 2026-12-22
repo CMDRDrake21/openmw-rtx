@@ -406,7 +406,17 @@ namespace MWLua
     {
         BoolScopeGuard applyingGuard(mApplyingDelayedActions);
         for (DelayedAction& action : mActionQueue)
+        {
+            const std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
             action.apply();
+            const std::chrono::steady_clock::duration took = std::chrono::steady_clock::now() - began;
+            mActionsReport.mSpent += took;
+            if (took > mActionsReport.mLongest)
+            {
+                mActionsReport.mLongest = took;
+                mActionsReport.mLongestName = action.getName();
+            }
+        }
         mActionQueue.clear();
 
         if (mTeleportPlayerAction)
@@ -448,8 +458,20 @@ namespace MWLua
         mQueuedAutoStartedScripts.clear();
         clearObjectCaches(mLua.unsafeState());
         expireDynamicRecords(mLua.unsafeState());
+        // A finalizer's object goes with the cycle after the one that ran it, so one whole collection is not all of
+        // them, and five is what a chain of them took. **None after a second that freed nothing**: each walks the whole
+        // heap, hundreds of megabytes of it where a game is loaded over a played one.
         for (std::int32_t i = 0; i < 5; ++i)
+        {
+            const auto held = [&] {
+                lua_State* const state = mLua.unsafeState();
+                return std::int64_t{ lua_gc(state, LUA_GCCOUNT, 0) } * 1024 + lua_gc(state, LUA_GCCOUNTB, 0);
+            };
+            const std::int64_t before = held();
             lua_gc(mLua.unsafeState(), LUA_GCCOLLECT, 0);
+            if (i > 0 && held() >= before)
+                break;
+        }
     }
 
     void LuaManager::setupPlayer(const MWWorld::Ptr& ptr)

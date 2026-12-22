@@ -43,6 +43,7 @@
 #include "rtxrun.hpp"
 #include "rtxwindow.hpp"
 #include "skyreader.hpp"
+#include "spendsample.hpp"
 #include "traceclocks.hpp"
 #include "viewqueue.hpp"
 #include "worldmirror.hpp"
@@ -506,6 +507,7 @@ namespace MWRender
         /// over the session: what the log says of how the session ran, at each cut and at its end.
         Rtx::FrameTimeHistogram mStretchTimes;
         Rtx::FrameTimeHistogram mSessionTimes;
+        SpendSample mSpendSample;
 
         /// What `Rtx::FrameOptions::mSinceLast` and `Rtx::FrameOptions::mWorldSinceLast` are measured from.
         TraceClocks mTraceClocks;

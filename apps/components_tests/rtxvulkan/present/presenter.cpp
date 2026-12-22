@@ -1,6 +1,9 @@
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -288,31 +291,38 @@ namespace Rtx
         }
 
         /// **A frame generated ahead of the real one goes out with it, off a thread of its own, and nothing of either
-        /// is used past its time**, which validation holds: pairs, frames with none generated, frames whose generator
-        /// refused and pairs again, under each present mode; a rebuild, a surface lost and the presenter's end each
-        /// come with pairs on their way. Nothing stands in a queue, so the frames in flight are bounded and the loop
-        /// ends.
+        /// is used past its time**, which validation holds: one to three ahead, frames with none generated, frames
+        /// whose generator refused and more again, under each present mode; a rebuild, a surface lost and the
+        /// presenter's end each come with pairs on their way. Nothing stands in a queue, so the frames in flight are
+        /// bounded and the loop ends.
         TEST_F(RtxPresenterTest, aGeneratedFrameGoesOutAheadOfTheRealOne)
         {
             const VkExtent2D extent{ 64, 32 };
             const Device& device = *mPresenting->mDevice;
             PresentTarget target;
             target.resize(device, extent.width, extent.height);
-            PresentTarget made;
-            made.resize(device, extent.width, extent.height);
+            const auto image = [&] {
+                return Image(MemoryUse::Frame, device,
+                    ImageDescription{ .mWidth = extent.width,
+                        .mHeight = extent.height,
+                        .mFormat = VK_FORMAT_R8G8B8A8_UNORM,
+                        .mUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT },
+                    "generated");
+            };
+            const std::array<Image, GenerationCount::sMost> generated{ image(), image(), image() };
             const Image& shown = target.getShown();
-            const Image& generated = made.getShown();
 
             Presenter presenter(device, std::move(mPresenting->mSurface), mVideo.mWindow, VerticalSync::Off,
-                ReflexMode::On, PresentsFrom::Pacer);
+                ReflexMode::On, PresentsFrom::Pacer, GenerationCount::sMost);
             std::int32_t evaluated = 0;
-            const auto show = [&](const bool generates, const bool refused) {
+            const auto show = [&](const std::size_t generates, const bool refused) {
                 presenter.awaitLatency();
                 presenter.markDrawing();
                 return presenter.presentBehind(
-                    generates ? &generated : nullptr, shown, Use::sBlitRead, [&](const VkCommandBuffer commands) {
+                    std::span(generated).first(generates), shown, Use::sBlitRead, [&](const VkCommandBuffer commands) {
                         shown.transition(commands, PresentTarget::sResting, Use::sBlitRead);
-                        generated.transition(commands, Use::sUndefined, Use::sBlitRead);
+                        for (const Image& made : generated)
+                            made.transition(commands, Use::sUndefined, Use::sBlitRead);
                         ++evaluated;
                         return !refused;
                     });
@@ -320,7 +330,7 @@ namespace Rtx
             const auto stretch = [&] {
                 std::int32_t taken = 0;
                 for (std::int32_t frame = 0; frame < 24; ++frame)
-                    taken += show(frame % 5 != 0, frame % 7 == 3) ? 1 : 0;
+                    taken += show(static_cast<std::size_t>(frame) % 4, frame % 7 == 3) ? 1 : 0;
                 return taken;
             };
 
@@ -331,7 +341,7 @@ namespace Rtx
             std::ignore = stretch();
 
             presenter.surfaceLost();
-            EXPECT_FALSE(show(true, false)) << "a pair took images from a lost surface";
+            EXPECT_FALSE(show(1, false)) << "a pair took images from a lost surface";
             EXPECT_TRUE(presenter.wantsResize(extent));
             presenter.rebuild(extent);
             std::ignore = stretch();

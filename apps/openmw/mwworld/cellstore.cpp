@@ -135,27 +135,27 @@ namespace
         return MWWorld::Ptr();
     }
 
+    /// Whether a saved game holds the reference: not one that came from a content file and has not been changed, nor a
+    /// deleted one that did not.
+    template <typename T>
+    bool isSaved(const MWWorld::LiveCellRef<T>& ref)
+    {
+        // TODO: Implement loading/saving of REFR4 and ACHR4 with ESM3 reader/writer.
+        if (ESM::isESM4Rec(T::sRecordId))
+            return false;
+        if (ref.mRef.hasContentFile())
+            return ref.mData.hasChanged() || ref.mRef.hasChanged();
+        return ref.mRef.getCount() != 0;
+    }
+
     template <typename T>
     void writeReferenceCollection(ESM::ESMWriter& writer, const MWWorld::CellRefList<T>& collection)
     {
         // references
         for (const MWWorld::LiveCellRef<T>& liveCellRef : collection.mList)
         {
-            if (ESM::isESM4Rec(T::sRecordId))
-            {
-                // TODO: Implement loading/saving of REFR4 and ACHR4 with ESM3 reader/writer.
+            if (!isSaved(liveCellRef))
                 continue;
-            }
-            if (!liveCellRef.mData.hasChanged() && !liveCellRef.mRef.hasChanged() && liveCellRef.mRef.hasContentFile())
-            {
-                // Reference that came from a content file and has not been changed -> ignore
-                continue;
-            }
-            if (liveCellRef.mRef.getCount() == 0 && !liveCellRef.mRef.hasContentFile())
-            {
-                // Deleted reference that did not come from a content file -> ignore
-                continue;
-            }
             using StateType = typename RecordToState<T>::StateType;
             StateType state;
             liveCellRef.save(state);
@@ -1023,6 +1023,28 @@ namespace MWWorld
         }
 
         refNumToID[ref.mRefNum] = ref.mRefID;
+    }
+
+    bool CellStore::isAuthored(const ESM::CellState& state) const
+    {
+        const bool hasOwnWater = !mCellVariant.isExterior() && mCellVariant.hasWater();
+        return !state.mHasFogOfWar && MWWorld::TimeStamp(state.mLastRespawn) == MWWorld::TimeStamp(0, 0)
+            && (!hasOwnWater || state.mWaterLevel == mCellVariant.getWaterHeight());
+    }
+
+    bool CellStore::isChanged() const
+    {
+        ESM::CellState state;
+        saveState(state);
+        if (!isAuthored(state) || !mMovedToAnotherCell.empty())
+            return true;
+
+        bool changed = false;
+        Misc::tupleForEach(this->mCellStoreImp->mRefLists, [&changed](const auto& cellRefList) {
+            changed = changed
+                || std::ranges::any_of(cellRefList.mList, [](const auto& liveCellRef) { return isSaved(liveCellRef); });
+        });
+        return changed;
     }
 
     void CellStore::loadState(const ESM::CellState& state)

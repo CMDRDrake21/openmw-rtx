@@ -46,9 +46,12 @@ namespace Rtx
         /// renderer's life, as the next is.
         ReflexMode mReflex = ReflexMode::Off;
 
-        /// Whether DLSS makes a frame between every two shown in a window, where the device and the player's library
+        /// Whether DLSS makes frames between every two shown in a window, where the device and the player's library
         /// allow it. A run that measures or writes pictures presents nothing and generates nothing.
         bool mFrameGeneration = false;
+
+        /// How many it makes there, held to what the card can, or nought for what the screen has refreshes for.
+        std::uint32_t mGeneratedFrames = 0;
 
         /// What every frame asks of the reconstruction, before the upscaler has its say —
         /// `Reconstruction::resolve` is the rule. Jitter is off unless something puts the frames

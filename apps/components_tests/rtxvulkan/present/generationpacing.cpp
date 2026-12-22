@@ -36,6 +36,59 @@ namespace Rtx
             EXPECT_EQ(pacing.finished(now += 8ms), 4ms);
         }
 
+        /// **More than one generated share the step evenly**: at 15 ms with two of them, the three shown stand 5 apart.
+        TEST(RtxGenerationPacingTest, framesOfOneStepStandEvenlyApart)
+        {
+            GenerationPacing pacing;
+            Clock::time_point now{ 1s };
+            EXPECT_EQ(pacing.finished(now, 2), 0ms);
+            EXPECT_EQ(pacing.finished(now += 15ms, 2), 5ms);
+            EXPECT_EQ(pacing.finished(now += 15ms, 0), 15ms);
+        }
+
+        std::uint32_t settle(GenerationCount& count, Clock::time_point& now, const Clock::duration step,
+            const double refresh, const std::uint32_t most)
+        {
+            std::uint32_t chosen = 0;
+            for (int frame = 0; frame < 300; ++frame)
+                chosen = count.choose(now += step, refresh, most);
+            return chosen;
+        }
+
+        /// **As many are generated as the screen has refreshes for**, held to the card's most, and one where nobody
+        /// says how often the screen is drawn.
+        TEST(RtxGenerationCountTest, theScreensRefreshesAreFilledAndNoMore)
+        {
+            struct Case
+            {
+                Clock::duration mStep;
+                double mRefresh;
+                std::uint32_t mMost;
+                std::uint32_t mCount;
+            };
+            for (const Case& each :
+                { Case{ 13889us, 240.0, 3, 2 }, Case{ 13889us, 240.0, 1, 1 }, Case{ 13889us, 144.0, 3, 1 },
+                    Case{ 25ms, 240.0, 3, 3 }, Case{ 5ms, 240.0, 3, 1 }, Case{ 13889us, 0.0, 3, 1 } })
+            {
+                GenerationCount count;
+                Clock::time_point now{ 1s };
+                EXPECT_EQ(settle(count, now, each.mStep, each.mRefresh, each.mMost), each.mCount)
+                    << each.mStep.count() << " at " << each.mRefresh;
+            }
+        }
+
+        /// **A few odd frames change nothing**, nor does a stall.
+        TEST(RtxGenerationCountTest, aCountIsHeldThroughAHitch)
+        {
+            GenerationCount count;
+            Clock::time_point now{ 1s };
+            ASSERT_EQ(settle(count, now, 13889us, 240.0, 3), 2u);
+            EXPECT_EQ(count.choose(now += 3s, 240.0, 3), 2u);
+            for (int frame = 0; frame < 3; ++frame)
+                EXPECT_EQ(count.choose(now += 40ms, 240.0, 3), 2u);
+            EXPECT_EQ(settle(count, now, 13889us, 240.0, 3), 2u);
+        }
+
         /// **A stall is waited after by nothing and forgotten**: a step past a tenth of a second, and one the clock did
         /// not move over. The step after it is the first of its own pace.
         TEST(RtxGenerationPacingTest, aStallIsForgotten)

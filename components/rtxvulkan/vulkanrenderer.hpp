@@ -41,6 +41,7 @@
 #include <components/rtxvulkan/device/memory/imagearena.hpp>
 #include <components/rtxvulkan/display/displaychain.hpp>
 #include <components/rtxvulkan/gui/guidrawer.hpp>
+#include <components/rtxvulkan/present/generationpacing.hpp>
 #include <components/rtxvulkan/present/presenttarget.hpp>
 #include <components/rtxvulkan/scene/scenepasses.hpp>
 #include <components/rtxvulkan/scene/sceneslots.hpp>
@@ -225,6 +226,9 @@ namespace Rtx
             bool mPastLost = false;
         };
         std::optional<ToGenerate> mToGenerate;
+
+        /// How many are generated ahead of a frame, where the player named no count.
+        GenerationCount mGenerationCount;
 
         /// The frames of the world traced, and the last of them the generator was handed.
         std::uint64_t mTraces = 0;

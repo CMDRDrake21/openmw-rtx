@@ -167,6 +167,14 @@ namespace MWWorld
         bool hasState() const;
         ///< Does this cell have state that needs to be stored in a saved game file?
 
+        /// Whether a saved game that says nothing of this cell would lose anything of it. **`hasState` is raised by
+        /// whoever looks through a cell's references without promising to leave them**, and a script that looks through
+        /// every cell of the world left twelve thousand states that say nothing in each save.
+        bool isChanged() const;
+
+        /// Whether `state` says of this cell only what its content files do, where no reference follows it.
+        bool isAuthored(const ESM::CellState& state) const;
+
         bool hasId(const ESM::RefId& id) const;
         ///< May return true for deleted IDs when in preload state. Will return false, if cell is
         /// unloaded.

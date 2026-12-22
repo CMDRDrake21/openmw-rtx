@@ -993,6 +993,8 @@ namespace MWRender
         {
             mStretchTimes.add(*arrival.mClosed);
             mSessionTimes.add(*arrival.mClosed);
+            if (const std::optional<std::string> line = mSpendSample.add(arrived, *arrival.mClosed))
+                Log(Debug::Info) << *line;
         }
 
         // The sky's own clock, stepped where the game stepped the dome's: every unpaused frame the

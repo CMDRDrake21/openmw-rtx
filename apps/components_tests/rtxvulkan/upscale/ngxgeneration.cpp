@@ -70,8 +70,8 @@ namespace Rtx::Dlss::Ngx
             EXPECT_TRUE(failed(createGeneration(api, VK_NULL_HANDLE, parameters, create, nullptr)));
         }
 
-        /// **An evaluation is handed both pictures, the guides and the output through the pointer slot, one frame
-        /// between two, a reversed depth, and the frame's own matrices**, and answers what NGX does.
+        /// **An evaluation is handed both pictures, the guides and the output through the pointer slot, which of
+        /// how many frames it is, a reversed depth, and the frame's own matrices**, and answers what NGX does.
         TEST(RtxNgxGenerationTest, anEvaluationIsHandedTheFrameWhole)
         {
             const Api api = fakeApi();
@@ -91,6 +91,8 @@ namespace Rtx::Dlss::Ngx
                 .mMotion = &motion,
                 .mGenerated = &generated,
                 .mCamera = &camera,
+                .mIndex = 2,
+                .mCount = 3,
                 .mReset = true };
             EXPECT_EQ(evaluateGeneration(api, VK_NULL_HANDLE, nullptr, parameters, frame), Result::Success);
             EXPECT_EQ(sAsked.mEvaluated, 1);
@@ -105,8 +107,8 @@ namespace Rtx::Dlss::Ngx
             EXPECT_EQ(held<void*>(parameters, "DLSSG.PrevClipToClip"), camera.mPreviousToClip.data());
             EXPECT_EQ(held<void*>(parameters, "DLSSG.CameraViewToClip"), camera.mViewToClip.data());
             EXPECT_EQ(held<void*>(parameters, "DLSSG.ClipToCameraView"), camera.mClipToView.data());
-            EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.MultiFrameCount"), 1u);
-            EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.MultiFrameIndex"), 1u);
+            EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.MultiFrameCount"), 3u);
+            EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.MultiFrameIndex"), 2u);
             EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.DepthInverted"), 1u);
             EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.CameraMotionIncluded"), 1u);
             EXPECT_EQ(held<std::uint32_t>(parameters, "DLSSG.ColorBuffersHDR"), 0u);

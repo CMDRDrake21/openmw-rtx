@@ -54,6 +54,10 @@ namespace Settings
         /// or a missing library that refuses leaves the game's own frames, said once in the log.
         SettingValue<bool> mFrameGeneration{ mIndex, "RTX", "frame generation" };
 
+        /// How many frames DLSS makes there: `Rtx::RenderProfile::mGeneratedFrames`, nought for what the screen has
+        /// room for. Read with the switch.
+        SettingValue<std::int32_t> mGeneratedFrames{ mIndex, "RTX", "generated frames", makeClampSanitizerInt(0, 3) };
+
         /// Whether the eye's surface traces bounces, or the record's ambient stands on it:
         /// `Rtx::SamplingSwitches::mIndirect`, handed to the renderer where it is made and again when
         /// the menu moves it, as the count below is.

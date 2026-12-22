@@ -119,7 +119,7 @@ namespace Rtx
     }
 
     bool GuiDrawer::presentBehind(Presenter& presenter, const Image& picture, const Image& shown,
-        const Image* const generated, const std::function<bool(VkCommandBuffer)>& generates)
+        const std::span<const Image> generated, const std::function<bool(VkCommandBuffer)>& generates)
     {
         const bool presented
             = presenter.presentBehind(generated, shown, Use::sBlitRead, [&](const VkCommandBuffer commands) {
