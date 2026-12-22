@@ -280,20 +280,49 @@ target_link_libraries(FFmpeg::FFmpeg INTERFACE ${FFMPEG_LIBRARIES})
 # Required for building the FFmpeg headers
 target_compile_definitions(FFmpeg::FFmpeg INTERFACE __STDC_CONSTANT_MACROS)
 
-# Bullet in double precision, the set's `bullet3[double-precision]`, whose config states the definition.
-find_package(Bullet CONFIG REQUIRED)
-add_library(Bullet::Bullet INTERFACE IMPORTED)
-target_include_directories(Bullet::Bullet INTERFACE ${BULLET_INCLUDE_DIRS})
-target_link_libraries(
-    Bullet::Bullet
-    INTERFACE
-        BulletCollision
-        LinearMath
+# Bullet in double precision and with its locks, built here from the version the set holds: the set's is built without
+# them, under which `async num threads` past one is one. The archive is the one the set's port names, by the port's own
+# hash. Two of its libraries, by its files and not its project, which states a policy version CMake deprecates and
+# options of its own for the compiler. `BT_THREADSAFE` is stated to every reader as well, because its headers inline a
+# pool's lock.
+FetchContent_Declare(
+    bullet
+    URL
+        https://github.com/bulletphysics/bullet3/archive/3.25.tar.gz
+    URL_HASH
+        SHA512=7086e5fcf69635801bb311261173cb8d173b712ca1bd78be03df48fad884674e85512861190e45a1a62d5627aaad65cde08c175c44a3be9afa410d3dfd5358d4
+    SOURCE_DIR fetched/bullet
+    SOURCE_SUBDIR not-a-project
 )
-if(NOT BULLET_DEFINITIONS STREQUAL "-DBT_USE_DOUBLE_PRECISION")
-    message(FATAL_ERROR "Bullet is built in single precision (${BULLET_DEFINITIONS}): the tree's physics is double")
+FetchContent_MakeAvailable(bullet)
+file(
+    GLOB_RECURSE bullet_sources
+    "${bullet_SOURCE_DIR}/src/BulletCollision/*.cpp"
+    "${bullet_SOURCE_DIR}/src/LinearMath/*.cpp"
+)
+if(NOT bullet_sources)
+    message(FATAL_ERROR "Bullet in ${bullet_SOURCE_DIR} has no sources")
 endif()
-target_compile_definitions(Bullet::Bullet INTERFACE BT_USE_DOUBLE_PRECISION)
+add_library(openmw-bullet STATIC EXCLUDE_FROM_ALL ${bullet_sources})
+set_target_properties(
+    openmw-bullet
+    PROPERTIES
+        COMPILE_WARNING_AS_ERROR
+            OFF
+        CXX_CLANG_TIDY
+            ""
+        CXX_STANDARD
+            17
+        UNITY_BUILD
+            OFF
+)
+target_include_directories(openmw-bullet PRIVATE "${bullet_SOURCE_DIR}/src")
+target_compile_definitions(openmw-bullet PRIVATE BT_USE_DOUBLE_PRECISION BT_THREADSAFE=1)
+target_compile_options(openmw-bullet PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+add_library(Bullet::Bullet INTERFACE IMPORTED)
+target_include_directories(Bullet::Bullet INTERFACE "${bullet_SOURCE_DIR}/src")
+target_link_libraries(Bullet::Bullet INTERFACE openmw-bullet)
+target_compile_definitions(Bullet::Bullet INTERFACE BT_USE_DOUBLE_PRECISION BT_THREADSAFE=1)
 
 # OpenSceneGraph, OpenMW's fork, static: one target a library of its, each with the headers and with what
 # its archive calls, which no file of the port states, and the headers alone for what names its types and

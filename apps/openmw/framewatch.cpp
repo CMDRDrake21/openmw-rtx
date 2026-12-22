@@ -44,6 +44,36 @@ namespace OMW
         mParts[static_cast<std::size_t>(part)].fetch_add(took.count(), std::memory_order_relaxed);
     }
 
+    std::string FrameWatch::sample(const Clock::time_point now, const double frameMs,
+        const std::array<double, static_cast<std::size_t>(FramePart::Number)>& parts)
+    {
+        if (mSampledFrames == 0)
+            mSampledSince = now;
+        ++mSampledFrames;
+        mSampledMs += frameMs;
+        std::ranges::transform(mSampledParts, parts, mSampledParts.begin(), std::plus{});
+        if (now - mSampledSince < sSample)
+            return {};
+
+        const double frames = mSampledFrames;
+        std::string line
+            = std::format("[Frame] {:.1f} ms over {} ordinary frames:", mSampledMs / frames, mSampledFrames);
+        std::string_view separator = " ";
+        for (std::size_t part = 0; part < parts.size(); ++part)
+        {
+            constexpr double telling = 0.1;
+            if (const double partMs = mSampledParts[part] / frames; partMs >= telling)
+            {
+                line += std::format("{}{} {:.1f}", separator, sNames[part], partMs);
+                separator = ", ";
+            }
+        }
+        mSampledParts.fill(0.0);
+        mSampledMs = 0.0;
+        mSampledFrames = 0;
+        return line;
+    }
+
     std::string FrameWatch::endFrame(Clock::time_point now, const LuaUtil::CollectorReport& collector,
         double slowestScriptMs, std::string_view slowestScript)
     {
@@ -62,7 +92,7 @@ namespace OMW
         mUsualMs = mUsualMs == 0.0 ? std::min(frameMs, toMs(sLong))
                                    : mUsualMs + (std::min(frameMs, 2.0 * mUsualMs) - mUsualMs) / 64.0;
         if (!isLong)
-            return {};
+            return sample(now, frameMs, parts);
         if (mTold != Clock::time_point{} && now - mTold < sApart)
         {
             ++mUntold;

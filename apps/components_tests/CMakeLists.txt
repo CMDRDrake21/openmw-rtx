@@ -116,6 +116,7 @@ target_sources(
         sceneutil/optimizer.cpp
         sceneutil/paintedtexture.cpp
         sceneutil/serialize.cpp
+        sceneutil/skeleton.cpp
         sceneutil/userdata.cpp
         sdlutil/sdlcursormanager.cpp
         sdlutil/sdlinputwrapper.cpp

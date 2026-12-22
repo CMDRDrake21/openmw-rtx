@@ -812,3 +812,14 @@ long ones 0.1 to 0.2 s, further apart and longer as Lua's heap grew:
   script (`LuaState::takeSlowestCall`) and the collector's longest step. `Engine::frame` times its parts for it.
 - An actor copies an animation file's controllers when it first plays from the file (`Animation::AnimSource`), walks its
   scene once for all its files, and a bone a file asks for in vain is told of once a file and skeleton.
+- Bullet is built by the tree from the version the vcpkg set holds, with `BT_THREADSAFE`, so `async num threads` past
+  one is more than one: the set's is built without locks, and a changed `vcpkg.json` would build the whole set again.
+  Cost: the version and hash are moved by hand where the set's port moves.
+- An actor past `[Game] actors animation detail distance` has its bones posed on every second frame, and past twice it
+  on every third (`SceneUtil::Skeleton::setUpdateStride`, `poseStrideAt` in `actors.cpp`), as Unreal lowers its update
+  rate by a body's size on the screen. An unchanged pose is no skinning and no refit on the card. Its clock, text keys,
+  AI and movement run on every frame, and an actor in combat keeps every pose.
+- `OMW::FrameWatch` also says every half minute what the ordinary frames are made of, which tells a place the card holds
+  back from one the processor does.
+- **Looked at and left**: merging the distance's buildings, as Unreal's HLOD does. The ray tracer stands them as
+  instances of one model, and a merge would hold more memory and trace no faster (`CellStreamer`).

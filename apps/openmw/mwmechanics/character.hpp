@@ -334,6 +334,9 @@ namespace MWMechanics
         /// @see Animation::setActive
         void setActive(std::int32_t active) const;
 
+        /// @see Animation::setPoseStride
+        void setPoseStride(std::uint32_t stride) const;
+
         /// Make this character turn its head towards \a target. To turn off head tracking, pass an empty Ptr.
         void setHeadTrackTarget(const MWWorld::ConstPtr& target);
 

@@ -26,6 +26,7 @@
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp> // IWYU pragma: keep: the transform whole, which the ref_ptr releasing it needs
+#include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/util.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
@@ -120,6 +121,9 @@ namespace MWRender
     {
         if (!mObjectRoot)
             return;
+
+        if (mSkeleton)
+            mSkeleton->poseNext();
 
         const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
         MWWorld::ConstContainerStoreIterator it = inv.getSlot(slot);

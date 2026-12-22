@@ -54,6 +54,10 @@ namespace OMW
         std::string endFrame(Clock::time_point now, const LuaUtil::CollectorReport& collector, double slowestScriptMs,
             std::string_view slowestScript);
 
+        /// How long what the ordinary frames are made of is added up before a line tells of it: which of the processor
+        /// and the card a place is held back by, which no line about a long frame says.
+        static constexpr std::chrono::seconds sSample{ 30 };
+
         /// A frame this long is worth a line, where it is also more than twice what frames have been taking.
         static constexpr std::chrono::milliseconds sLong{ 45 };
 
@@ -61,11 +65,21 @@ namespace OMW
         static constexpr std::chrono::milliseconds sApart{ 500 };
 
     private:
+        /// Adds an ordinary frame to the sample, and returns the line a full one is worth, or nothing.
+        std::string sample(Clock::time_point now, double frameMs,
+            const std::array<double, static_cast<std::size_t>(FramePart::Number)>& parts);
+
         std::array<std::atomic<Clock::duration::rep>, static_cast<std::size_t>(FramePart::Number)> mParts{};
         Clock::time_point mBegan{};
         Clock::time_point mTold{};
         double mUsualMs = 0.0;
         std::uint32_t mUntold = 0;
+
+        /// The ordinary frames since the last line about them: each part's whole time, theirs and their number.
+        std::array<double, static_cast<std::size_t>(FramePart::Number)> mSampledParts{};
+        double mSampledMs = 0.0;
+        std::uint32_t mSampledFrames = 0;
+        Clock::time_point mSampledSince{};
     };
 
     /// Times the part it stands in.

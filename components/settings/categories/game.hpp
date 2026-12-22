@@ -28,6 +28,8 @@ namespace Settings
         // complete (bug #1876)
         SettingValue<std::int32_t> mActorsProcessingRange{ mIndex, "Game", "actors processing range",
             makeClampSanitizerInt(3584, 7168) };
+        SettingValue<float> mActorsAnimationDetailDistance{ mIndex, "Game", "actors animation detail distance",
+            makeMaxSanitizerFloat(0) };
         SettingValue<bool> mClassicReflectedAbsorbSpellsBehavior{ mIndex, "Game",
             "classic reflected absorb spells behavior" };
         SettingValue<bool> mClassicCalmSpellsBehavior{ mIndex, "Game", "classic calm spells behavior" };

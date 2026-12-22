@@ -1,6 +1,8 @@
 #include "skeleton.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cassert>
 #include <cstdint>
 
 #include <osg/MatrixTransform>
@@ -35,12 +37,20 @@ namespace SceneUtil
             TransformPath mPath;
             std::unordered_map<std::string, TransformPath>& mCache;
         };
+
+        /// The next skeleton's turn: loads make skeletons on other threads than the game's.
+        std::uint32_t nextTurn()
+        {
+            static std::atomic<std::uint32_t> sNext{ 0 };
+            return sNext.fetch_add(1, std::memory_order_relaxed);
+        }
     }
 
     Skeleton::Skeleton()
         : mBoneCacheInit(false)
         , mNeedToUpdateBoneMatrices(true)
         , mActive(Active)
+        , mTurn(nextTurn())
         , mLastFrameNumber(0)
         , mLastCullFrameNumber(0)
     {
@@ -51,6 +61,7 @@ namespace SceneUtil
         , mBoneCacheInit(false)
         , mNeedToUpdateBoneMatrices(true)
         , mActive(copy.mActive)
+        , mTurn(nextTurn())
         , mLastFrameNumber(0)
         , mLastCullFrameNumber(0)
     {
@@ -125,8 +136,21 @@ namespace SceneUtil
         return mActive != Inactive;
     }
 
+    void Skeleton::setUpdateStride(const std::uint32_t stride)
+    {
+        assert(stride > 0);
+        mUpdateStride = stride;
+    }
+
+    bool Skeleton::isHeld(const std::uint32_t traversalNumber) const
+    {
+        // A skeleton never posed, or one whose parts changed (`markDirty`), waits for no turn.
+        return mUpdateStride > 1 && mPosed && (traversalNumber + mTurn) % mUpdateStride != 0;
+    }
+
     void Skeleton::markDirty()
     {
+        mPosed = false;
         mLastFrameNumber = 0;
         mBoneCache.clear();
         mBoneCacheInit = false;
@@ -140,6 +164,9 @@ namespace SceneUtil
                 return;
             if (mActive == SemiActive && mLastFrameNumber != 0 && mLastCullFrameNumber + 3 <= nv.getTraversalNumber())
                 return;
+            if (isHeld(nv.getTraversalNumber()))
+                return;
+            mPosed = true;
         }
         else if (nv.getVisitorType() == osg::NodeVisitor::CULL_VISITOR)
             mLastCullFrameNumber = nv.getTraversalNumber();

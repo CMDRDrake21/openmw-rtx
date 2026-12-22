@@ -12,6 +12,7 @@
 #include <apps/openmw/mwbase/statemanager.hpp>
 #include <apps/openmw/mwbase/windowmanager.hpp>
 #include <apps/openmw/mwbase/world.hpp>
+#include <apps/openmw/mwrender/renderingmanager.hpp>
 #include <apps/openmw/mwrender/vismask.hpp>
 #include <apps/openmw/mwworld/cellstore.hpp>
 #include <apps/openmw/mwworld/class.hpp>
@@ -1007,6 +1008,18 @@ namespace MWMechanics
 
     namespace
     {
+        /// How many updates apart an actor's bones are posed, `distance` from the player as the view magnifies it, on a
+        /// frame of `duration` seconds.
+        std::uint32_t poseStrideAt(const float distance, const float duration)
+        {
+            const float detail = Settings::game().mActorsAnimationDetailDistance;
+            // A slow frame shows few enough poses as it is.
+            constexpr float slowFrame = 1.0f / 30.0f;
+            if (detail <= 0.0f || duration > slowFrame || distance < detail)
+                return 1;
+            return distance < 2.0f * detail ? 2 : 3;
+        }
+
         void updateDrowning(const MWWorld::Ptr& ptr, float duration, bool isKnockedOut, bool isPlayer)
         {
             const auto& actorClass = ptr.getClass();
@@ -1713,6 +1726,10 @@ namespace MWMechanics
             mTimerDisposeSummonsCorpses += duration;
 
             // Animation/movement update
+            // A zoom brings an actor as near to the eye as it narrows the view.
+            const auto halfView = [](float degrees) { return std::tan(osg::DegreesToRadians(degrees) / 2.0f); };
+            const float zoom
+                = halfView(world->getRenderingManager()->getFieldOfView()) / halfView(Settings::camera().mFieldOfView);
             CharacterController* playerCharacter = nullptr;
             for (Actor& actor : mActors)
             {
@@ -1768,6 +1785,7 @@ namespace MWMechanics
                     actor.setPositionAdjusted(true);
                 }
 
+                ctrl.setPoseStride(stats.getAiSequence().isInCombat() ? 1 : poseStrideAt(dist * zoom, duration));
                 ctrl.update(duration);
 
                 updateVisibility(actor.getPtr(), ctrl);

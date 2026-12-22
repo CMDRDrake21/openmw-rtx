@@ -46,6 +46,23 @@ namespace
         EXPECT_THAT(line, HasSubstr("scripts beside 160.0, the slowest call 141.2 in L@0x1[scripts/heavy.lua]"));
     }
 
+    TEST_F(FrameWatchTest, tellsWhatTheOrdinaryFramesAreMadeOf)
+    {
+        std::string line;
+        std::int32_t frames = 0;
+        for (; line.empty() && frames < 4000; ++frames)
+        {
+            mWatch.add(OMW::FramePart::Pace, 9ms);
+            mWatch.add(OMW::FramePart::Mechanics, 2ms);
+            line = frame(20ms);
+        }
+        // The first frame begins the count and has no time of its own, and the sample opens as the next ends.
+        EXPECT_EQ(frames, 1502);
+        EXPECT_THAT(line,
+            HasSubstr("[Frame] 20.0 ms over 1501 ordinary frames: waiting for the card or the limit 9.0, "
+                      "mechanics and AI 2.0"));
+    }
+
     TEST_F(FrameWatchTest, countsWhatFollowsClosely)
     {
         for (std::int32_t i = 0; i < 100; ++i)

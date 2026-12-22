@@ -3124,6 +3124,12 @@ namespace MWMechanics
             mAnimation->setActive(active);
     }
 
+    void CharacterController::setPoseStride(const std::uint32_t stride) const
+    {
+        if (mAnimation)
+            mAnimation->setPoseStride(stride);
+    }
+
     void CharacterController::setHeadTrackTarget(const MWWorld::ConstPtr& target)
     {
         mHeadTrackTarget = target;

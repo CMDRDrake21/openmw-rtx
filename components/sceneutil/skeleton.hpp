@@ -56,6 +56,15 @@ namespace SceneUtil
 
         bool getActive() const;
 
+        /// Poses the bones on one update in `stride` and holds them in between, for a body too far away for the
+        /// difference to show: 1 poses them on every update. The animation's clock, its text keys and where the body
+        /// stands are not the bones', and run on. Skeletons of one stride take turns, so no frame poses them all.
+        void setUpdateStride(std::uint32_t stride);
+
+        /// Poses the bones on the next update whatever the stride: a skin hung under a bone finds its skeleton in an
+        /// update, and stands in its bind pose until one reaches it.
+        void poseNext() { mPosed = false; }
+
         void traverse(osg::NodeVisitor& nv) override;
 
         /// Says that something which draws this reached it on this frame, which is what keeps a SemiActive
@@ -78,7 +87,18 @@ namespace SceneUtil
 
         bool mNeedToUpdateBoneMatrices;
 
+        /// Whether this update is one the stride holds the bones through.
+        bool isHeld(std::uint32_t traversalNumber) const;
+
         ActiveType mActive;
+
+        std::uint32_t mUpdateStride = 1;
+
+        /// Whether an update has posed what now hangs here, which the first one may not wait for.
+        bool mPosed = false;
+
+        /// Whose turn of the stride this one's is.
+        const std::uint32_t mTurn;
 
         std::uint32_t mLastFrameNumber;
         std::uint32_t mLastCullFrameNumber;

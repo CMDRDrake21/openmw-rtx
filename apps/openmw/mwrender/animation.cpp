@@ -617,6 +617,12 @@ namespace MWRender
             mSkeleton->setActive(static_cast<SceneUtil::Skeleton::ActiveType>(active));
     }
 
+    void Animation::setPoseStride(const std::uint32_t stride)
+    {
+        if (mSkeleton)
+            mSkeleton->setUpdateStride(stride);
+    }
+
     void Animation::updatePtr(const MWWorld::Ptr& ptr)
     {
         mPtr = ptr;

@@ -29,6 +29,7 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightcommon.hpp>
+#include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/textkeymap.hpp>
 #include <components/sceneutil/userdata.hpp>
 #include <components/sceneutil/visitor.hpp>
@@ -578,6 +579,9 @@ namespace MWRender
     {
         if (!mObjectRoot.get())
             return;
+
+        if (mSkeleton)
+            mSkeleton->poseNext();
 
         NpcType curType = getNpcType();
         if (curType != mNpcType)

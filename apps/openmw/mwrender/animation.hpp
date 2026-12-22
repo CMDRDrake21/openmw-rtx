@@ -340,6 +340,9 @@ namespace MWRender
         /// 0 = Inactive, 1 = Active in place, 2 = Active
         void setActive(std::int32_t active);
 
+        /// @see SceneUtil::Skeleton::setUpdateStride
+        void setPoseStride(std::uint32_t stride);
+
         osg::Group* getOrCreateObjectRoot();
 
         osg::Group* getObjectRoot();
