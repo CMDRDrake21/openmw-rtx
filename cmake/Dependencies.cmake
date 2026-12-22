@@ -317,12 +317,22 @@ set_target_properties(
             OFF
 )
 target_include_directories(openmw-bullet PRIVATE "${bullet_SOURCE_DIR}/src")
-target_compile_definitions(openmw-bullet PRIVATE BT_USE_DOUBLE_PRECISION BT_THREADSAFE=1)
+target_compile_definitions(
+    openmw-bullet
+    PRIVATE
+        BT_USE_DOUBLE_PRECISION
+        BT_THREADSAFE=1
+)
 target_compile_options(openmw-bullet PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 add_library(Bullet::Bullet INTERFACE IMPORTED)
 target_include_directories(Bullet::Bullet INTERFACE "${bullet_SOURCE_DIR}/src")
 target_link_libraries(Bullet::Bullet INTERFACE openmw-bullet)
-target_compile_definitions(Bullet::Bullet INTERFACE BT_USE_DOUBLE_PRECISION BT_THREADSAFE=1)
+target_compile_definitions(
+    Bullet::Bullet
+    INTERFACE
+        BT_USE_DOUBLE_PRECISION
+        BT_THREADSAFE=1
+)
 
 # OpenSceneGraph, OpenMW's fork, static: one target a library of its, each with the headers and with what
 # its archive calls, which no file of the port states, and the headers alone for what names its types and
