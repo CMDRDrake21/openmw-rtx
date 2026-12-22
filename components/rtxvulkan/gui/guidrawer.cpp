@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cassert>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -115,6 +116,19 @@ namespace Rtx
             [&](const VkCommandBuffer commands) { record(commands, picture, shown, Use::sBlitRead); });
         if (!presented)
             submit(picture, shown);
+    }
+
+    bool GuiDrawer::presentBehind(Presenter& presenter, const Image& picture, const Image& shown,
+        const Image* const generated, const std::function<bool(VkCommandBuffer)>& generates)
+    {
+        const bool presented
+            = presenter.presentBehind(generated, shown, Use::sBlitRead, [&](const VkCommandBuffer commands) {
+                  record(commands, picture, shown, Use::sBlitRead);
+                  return generates(commands);
+              });
+        if (!presented)
+            submit(picture, shown);
+        return presented;
     }
 
     void GuiDrawer::submit(const Image& picture, const Image& shown)

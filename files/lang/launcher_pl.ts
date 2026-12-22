@@ -490,6 +490,10 @@ do domyślnych czcionek Morrowind. Zaznacz to pole, jeśli nadal wolisz oryginal
         <translation>DLSS nie jest zainstalowany. Obowiązuje &lt;a href=&quot;%1&quot;&gt;licencja NVIDIA&lt;/a&gt;.</translation>
     </message>
     <message>
+        <source>DLSS is installed, without its frame generation. &lt;a href=&quot;%1&quot;&gt;NVIDIA&apos;s licence&lt;/a&gt; applies.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Anuluj</translation>
     </message>

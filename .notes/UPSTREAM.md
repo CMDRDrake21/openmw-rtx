@@ -823,3 +823,14 @@ long ones 0.1 to 0.2 s, further apart and longer as Lua's heap grew:
   back from one the processor does.
 - **Looked at and left**: merging the distance's buildings, as Unreal's HLOD does. The ray tracer stands them as
   instances of one model, and a merge would hold more memory and trace no faster (`CellStreamer`).
+
+**Reflex and frame generation**, in this fork of the fork alone (`CMDRDrake21/openmw-rtx`, the owner's yes, 2026-12-22:
+"Maybe we can do frame gen properly. Engine level." and "Maybe we can include the NVIDIA Reflex."). Nearly all of it is
+in the renderer's own folders; of upstream's files:
+
+- `SettingsWindow` has a box for each beside the upscaler's, and `openmw_settings_window.layout` stands the ray tracing
+  tab's lower rows 50 further down. Cost: a conflict with an upstream edit to that tab's neighbours, as the tab has.
+- `[RTX] reflex` is a setting type of its own (`SettingValueType::Reflex`, `Manager::set` and `readReflexMode`), beside
+  the upscaler's. Cost: a conflict where upstream adds a type at the same place.
+- `files/data/l10n/OMWEngine/*.yaml` and `files/lang/launcher_*.ts` have the new names; the launcher's DLSS button
+  fetches frame generation's library after Ray Reconstruction's (`Launcher::GraphicsPage::downloadDlss`).

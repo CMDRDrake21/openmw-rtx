@@ -254,6 +254,7 @@ openmw_rtx_layer(
         frame/camera.cpp
         frame/framepast.cpp
         frame/framesampling.cpp
+        frame/generationcamera.cpp
         frame/historylength.cpp
         frame/lampchanges.cpp
         frame/specularalbedo.cpp
@@ -267,10 +268,12 @@ openmw_rtx_layer(
         frame/frameoptions.hpp
         frame/framepast.hpp
         frame/framesampling.hpp
+        frame/generationcamera.hpp
         frame/historylength.hpp
         frame/lampchanges.hpp
         frame/exposurerule.hpp
         frame/reconstruction.hpp
+        frame/reflex.hpp
         frame/renderprofile.hpp
         frame/specularalbedo.hpp
         frame/spritelistsize.hpp

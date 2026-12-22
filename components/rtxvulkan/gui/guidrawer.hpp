@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -47,6 +48,12 @@ namespace Rtx
         /// a frame with no world makes no other (`docs/architecture.md`, "The interface is drawn in the present's
         /// submit, and in one of its own where the present takes no image").
         void present(Presenter& presenter, const Image& picture, const Image& shown);
+
+        /// As `present`, with a frame generated ahead of what is shown: `generates` records it behind the draw, takes
+        /// `shown` in `Use::sBlitRead` and answers whether it made `generated` (`Presenter::presentBehind`), which is
+        /// null where the frame is shown alone. Answers whether anything was presented, and so whether `generates` ran.
+        bool presentBehind(Presenter& presenter, const Image& picture, const Image& shown, const Image* generated,
+            const std::function<bool(VkCommandBuffer)>& generates);
 
         /// The draw taken, into a submit of its own and not waited for, where nothing presents.
         void submit(const Image& picture, const Image& shown);

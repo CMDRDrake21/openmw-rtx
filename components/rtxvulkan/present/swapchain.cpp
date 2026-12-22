@@ -1,14 +1,18 @@
 #include "swapchain.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <initializer_list>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <components/crashcatcher/crash.hpp>
@@ -19,6 +23,7 @@
 #include <components/rtxvulkan/device/device.hpp>
 #include <components/rtxvulkan/device/result.hpp>
 
+#include "latency.hpp"
 #include "presentfence.hpp"
 #include "surface.hpp"
 
@@ -31,6 +36,17 @@ namespace Rtx
         /// and not the lost device's `sPatience`: an engine that withholds images from a window it
         /// shows is normal (`Acquired::NotYet`), and ten seconds a frame would be a frozen game.
         constexpr std::uint64_t sPresentPatienceNs = 100'000'000;
+
+        /// How long an acquire waits between two asks where another thread presents, and so needs the swapchain between
+        /// them: a fraction of the shortest frame worth showing.
+        constexpr std::chrono::microseconds sAcquireAskedEvery{ 250 };
+
+        /// The images a swapchain holds past the least the surface takes: one to draw into while the rest are shown or
+        /// wait, and four where two go out a frame.
+        std::uint32_t spareImagesFor(const PresentsFrom caller)
+        {
+            return caller == PresentsFrom::Pacer ? 4 : 1;
+        }
 
         bool hasNoExtent(const VkExtent2D extent)
         {
@@ -117,11 +133,12 @@ namespace Rtx
         return VK_PRESENT_MODE_FIFO_KHR;
     }
 
-    Swapchain::Swapchain(
-        const Device& device, const Surface& surface, VkExtent2D extent, const VerticalSync verticalSync)
+    Swapchain::Swapchain(const Device& device, const Surface& surface, VkExtent2D extent,
+        const VerticalSync verticalSync, const PresentsFrom caller)
         : mDevice(device)
         , mSurface(surface)
         , mVerticalSync(verticalSync)
+        , mCaller(caller)
     {
         const VkPhysicalDevice physical = device.getPhysicalDevice().getHandle();
         const std::optional<bool> presents = surface.supports(physical, device.getQueueFamily());
@@ -157,7 +174,7 @@ namespace Rtx
             return true;
         }
 
-        std::uint32_t images = capabilities.minImageCount + 1;
+        std::uint32_t images = capabilities.minImageCount + spareImagesFor(mCaller);
         if (capabilities.maxImageCount > 0)
             images = std::min(images, capabilities.maxImageCount);
 
@@ -172,9 +189,20 @@ namespace Rtx
         if ((capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0)
             throw Unsupported("this surface offers no opaque composite alpha, and the frame carries no alpha to blend");
 
+        // Told as the swapchain is made: Reflex is asked of no other (`Latency::adopt`).
+        const VkSwapchainLatencyCreateInfoNV latency{
+            .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV,
+            .pNext = nullptr,
+            .latencyModeEnable = VK_TRUE,
+        };
+
+        // Filled on the frame's queue and shown through another family's: both name it, and neither hands it over.
+        const std::array families{ mDevice.getQueueFamily(), mDevice.getPresentFamily() };
+        const bool shared = families[0] != families[1];
+
         const VkSwapchainCreateInfoKHR create{
             .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
-            .pNext = nullptr,
+            .pNext = mDevice.hasLowLatency() ? &latency : nullptr,
             .flags = 0,
             .surface = mSurface.getHandle(),
             .minImageCount = images,
@@ -183,9 +211,9 @@ namespace Rtx
             .imageExtent = mExtent,
             .imageArrayLayers = 1,
             .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-            .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
-            .queueFamilyIndexCount = 0,
-            .pQueueFamilyIndices = nullptr,
+            .imageSharingMode = shared ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE,
+            .queueFamilyIndexCount = shared ? static_cast<std::uint32_t>(families.size()) : 0u,
+            .pQueueFamilyIndices = shared ? families.data() : nullptr,
             .preTransform = capabilities.currentTransform,
             .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
             .presentMode = mPresentMode,
@@ -278,8 +306,23 @@ namespace Rtx
         // Bounded, and the bound is no image this frame rather than a failure: a compositor that
         // stops handing images back is indistinguishable from one that is merely slow, and both
         // `VK_TIMEOUT` and `VK_NOT_READY` are success codes of an acquire.
-        const VkResult result = vkAcquireNextImageKHR(
-            mDevice.getHandle(), mHandle.get(), sPresentPatienceNs, ready, VK_NULL_HANDLE, &index);
+        const auto ask = [&](const std::uint64_t patience) {
+            const std::scoped_lock held(mHeld);
+            return vkAcquireNextImageKHR(mDevice.getHandle(), mHandle.get(), patience, ready, VK_NULL_HANDLE, &index);
+        };
+
+        // **Asked over and over where another thread presents**: the image waited for comes back only once that
+        // thread was let at the swapchain.
+        VkResult result = ask(mCaller == PresentsFrom::Caller ? sPresentPatienceNs : 0);
+        if (mCaller == PresentsFrom::Pacer)
+        {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(sPresentPatienceNs);
+            while ((result == VK_NOT_READY || result == VK_TIMEOUT) && std::chrono::steady_clock::now() < until)
+            {
+                std::this_thread::sleep_for(sAcquireAskedEvery);
+                result = ask(0);
+            }
+        }
 
         switch (result)
         {
@@ -301,7 +344,8 @@ namespace Rtx
         }
     }
 
-    Presented Swapchain::present(VkSemaphore finished, std::uint32_t index, PresentFence* presented)
+    Presented Swapchain::present(
+        const VkSemaphore finished, const std::uint32_t index, PresentFence* const presented, const std::uint64_t id)
     {
         const VkFence fence = presented != nullptr ? presented->arm(mDevice) : VK_NULL_HANDLE;
         const VkSwapchainPresentFenceInfoKHR signalled{
@@ -311,7 +355,6 @@ namespace Rtx
             .pFences = &fence,
         };
 
-        const std::uint64_t id = mIds.pass();
         const VkPresentIdKHR identified{
             .sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
             .pNext = presented != nullptr ? &signalled : nullptr,
@@ -322,7 +365,7 @@ namespace Rtx
         const VkSwapchainKHR presenting = mHandle.get();
         const VkPresentInfoKHR present{
             .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-            .pNext = mDevice.hasPresentWait() ? static_cast<const void*>(&identified) : identified.pNext,
+            .pNext = id != 0 && mDevice.hasPresentIds() ? static_cast<const void*>(&identified) : identified.pNext,
             .waitSemaphoreCount = 1,
             .pWaitSemaphores = &finished,
             .swapchainCount = 1,
@@ -331,10 +374,16 @@ namespace Rtx
             .pResults = nullptr,
         };
 
-        const VkResult result = vkQueuePresentKHR(mDevice.getQueue(), &present);
-        if (presented != nullptr)
-            presented->answered(result);
-        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
+        const VkResult result = [&] {
+            const std::scoped_lock swapchain(mHeld);
+            const std::unique_lock<std::mutex> queue = mDevice.holdPresentQueue();
+            const VkResult answered = vkQueuePresentKHR(mDevice.getPresentQueue(), &present);
+            // Under the same hold, so whoever acquires the image next finds the fence told.
+            if (presented != nullptr)
+                presented->answered(answered);
+            return answered;
+        }();
+        if (mCaller == PresentsFrom::Caller && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR))
             mIds.queued();
         if (result == VK_SUBOPTIMAL_KHR)
             return Presented::Suboptimal;
@@ -345,6 +394,24 @@ namespace Rtx
 
         checkVk(mDevice, result, "vkQueuePresentKHR");
         return Presented::Shown;
+    }
+
+    void Swapchain::mark(const Latency& latency, const VkLatencyMarkerNV marker, const std::uint64_t id) const
+    {
+        const std::scoped_lock held(mHeld);
+        latency.mark(mHandle.get(), marker, id);
+    }
+
+    void Swapchain::adopt(Latency& latency) const
+    {
+        const std::scoped_lock held(mHeld);
+        latency.adopt(mHandle.get());
+    }
+
+    void Swapchain::sleep(Latency& latency) const
+    {
+        // Not held: the sleep reads the driver's own count of the swapchain's frames, and a present may land meanwhile.
+        latency.sleep(mHandle.get());
     }
 
     void Swapchain::awaitLatency()

@@ -40,10 +40,11 @@ namespace Rtx::Dlss::Ngx
         return !failed(result);
     }
 
-    /// The one feature this backend makes: Ray Reconstruction, which NVIDIA's guide says overrides
-    /// Super Resolution wherever it runs (DLSS-RR Integration Guide, 3.2).
+    /// The features this backend makes: Ray Reconstruction, which NVIDIA's guide says overrides
+    /// Super Resolution wherever it runs (DLSS-RR Integration Guide, 3.2), and the frames made between.
     enum class Feature : std::int32_t
     {
+        FrameGeneration = 11,
         RayReconstruction = 13,
     };
 

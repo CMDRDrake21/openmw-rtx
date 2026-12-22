@@ -57,6 +57,7 @@ namespace Rtx
         constexpr std::array sPresentFencesExt{ VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME };
         constexpr std::array sPresentIds{ VK_KHR_PRESENT_ID_EXTENSION_NAME };
         constexpr std::array sPresentWait{ VK_KHR_PRESENT_WAIT_EXTENSION_NAME };
+        constexpr std::array sLowLatency{ VK_NV_LOW_LATENCY_2_EXTENSION_NAME };
         constexpr std::array sCheckpoints{ VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME };
         constexpr std::array sBufferMarkers{ VK_AMD_BUFFER_MARKER_EXTENSION_NAME };
         constexpr std::array sCoherentMemory{ VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME };
@@ -180,6 +181,10 @@ namespace Rtx
                 .mExtensions = sPresentWait,
                 .mNeeds = sIdentifiedSwapchain,
                 .mFeature = &sPresentWaitFeature },
+            // The driver's own pacing of a frame, which holds its input back until the device can take the
+            // frame, and the marks of where each frame stands that it paces by. The marks name a present by
+            // its id. Taken only where the run asks for Reflex (`DeviceReport::mLowLatency`).
+            OptionalExtensions{ DeviceOption::LowLatency, sLowLatency, sIdentifiedSwapchain },
             // A marker the queue remembers passing, so a device loss names the last zone each
             // stage reached rather than an address: `GpuTimer::open` sets one per zone where the run
             // asks (`DeviceReport::mBreadcrumbs`), and `FaultReport::describeFault` reads them back.

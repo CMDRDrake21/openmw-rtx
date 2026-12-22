@@ -6,6 +6,7 @@
 #include <apps/openmw/mwrender/rtx/rtxsettings.hpp>
 #include <components/rtx/common/error.hpp>
 #include <components/rtx/frame/reconstruction.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/renderprofile.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/rtx/mirror/cells/read/cellgrid.hpp>
@@ -22,6 +23,8 @@ namespace MWRender
             return RtxSettingValues{
                 .mUpscale = Rtx::Upscale::Performance,
                 .mUpscaler = Rtx::UpscalerChoice::Dlss,
+                .mReflex = Rtx::ReflexMode::Boost,
+                .mFrameGeneration = true,
                 .mIndirectLighting = false,
                 .mBounceRays = 3,
                 .mDistantLandCells = 6.0f,
@@ -45,6 +48,8 @@ namespace MWRender
             const RtxSettings derived = RtxSettings::derive(valid());
             EXPECT_EQ(derived.mUpscale, Rtx::Upscale::Performance);
             EXPECT_EQ(derived.mUpscaler, Rtx::UpscalerChoice::Dlss);
+            EXPECT_EQ(derived.mReflex, Rtx::ReflexMode::Boost);
+            EXPECT_TRUE(derived.mFrameGeneration);
             EXPECT_FALSE(derived.mIndirectLighting);
             EXPECT_EQ(derived.mBounceRays, 3u);
             // Cells and the viewing distance, which a worldspace's grid turns into units: six of
@@ -67,6 +72,8 @@ namespace MWRender
             derived.applyTo(profile);
             EXPECT_EQ(profile.mUpscale, Rtx::Upscale::Performance);
             EXPECT_EQ(profile.mUpscaler, Rtx::UpscalerChoice::Dlss);
+            EXPECT_EQ(profile.mReflex, Rtx::ReflexMode::Boost);
+            EXPECT_TRUE(profile.mFrameGeneration);
             EXPECT_FALSE(profile.mReconstruction.mSampling.mIndirect);
             EXPECT_EQ(profile.mReconstruction.mSampling.mBounceRays, 3u);
             EXPECT_EQ(profile.mAnisotropy, 8u);
@@ -99,6 +106,23 @@ namespace MWRender
             unupscaled.applyTo(traced);
             EXPECT_EQ(traced.mUpscaler, Rtx::UpscalerChoice::Off);
             EXPECT_EQ(traced.mUpscale, Rtx::Upscale::Off);
+        }
+
+        /// **Reflex is on wherever frames are generated**, whatever the player chose of it, and as chosen everywhere
+        /// else.
+        TEST(RtxSettingsTest, generatedFramesTurnReflexOn)
+        {
+            const auto derived = [](const Rtx::ReflexMode asked, const bool generated) {
+                RtxSettingValues values = valid();
+                values.mReflex = asked;
+                values.mFrameGeneration = generated;
+                return RtxSettings::derive(values).mReflex;
+            };
+            EXPECT_EQ(derived(Rtx::ReflexMode::Off, false), Rtx::ReflexMode::Off);
+            EXPECT_EQ(derived(Rtx::ReflexMode::On, false), Rtx::ReflexMode::On);
+            EXPECT_EQ(derived(Rtx::ReflexMode::Off, true), Rtx::ReflexMode::On);
+            EXPECT_EQ(derived(Rtx::ReflexMode::On, true), Rtx::ReflexMode::On);
+            EXPECT_EQ(derived(Rtx::ReflexMode::Boost, true), Rtx::ReflexMode::Boost);
         }
 
         /// A gamma that is not a finite number over nought is refused: nought and less raise the

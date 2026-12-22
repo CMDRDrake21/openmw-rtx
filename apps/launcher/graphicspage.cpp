@@ -173,6 +173,7 @@ void Launcher::GraphicsPage::buildUpscalerItems()
 void Launcher::GraphicsPage::refreshDlssState()
 {
     mDlssInstalled = DlssLibrary::installedIn(mDlssFolders);
+    mGenerationInstalled = DlssLibrary::generationInstalledIn(mDlssFolders);
 
     if (std::ranges::find(mUpscalers, Rtx::UpscalerChoice::Dlss) == mUpscalers.end())
     {
@@ -182,11 +183,23 @@ void Launcher::GraphicsPage::refreshDlssState()
     }
 
     setDlssItemEnabled(mDlssInstalled);
-    downloadDlssButton->setVisible(!mDlssInstalled);
     dlssStatusLabel->setVisible(true);
-    dlssStatusLabel->setText(mDlssInstalled ? tr("DLSS is installed.")
-                                            : tr("DLSS is not installed. <a href=\"%1\">NVIDIA's licence</a> applies.")
-                                                  .arg(textOf(DlssLibrary::sLicenseUrl)));
+    showDlssState();
+}
+
+void Launcher::GraphicsPage::showDlssState()
+{
+    downloadDlssButton->setVisible(!mDlssInstalled || !mGenerationInstalled);
+    const QString licence = textOf(DlssLibrary::sLicenseUrl);
+    if (!mDlssInstalled)
+        dlssStatusLabel->setText(
+            tr("DLSS is not installed. <a href=\"%1\">NVIDIA's licence</a> applies.").arg(licence));
+    else if (!mGenerationInstalled)
+        dlssStatusLabel->setText(
+            tr("DLSS is installed, without its frame generation. <a href=\"%1\">NVIDIA's licence</a> applies.")
+                .arg(licence));
+    else
+        dlssStatusLabel->setText(tr("DLSS is installed."));
 }
 
 void Launcher::GraphicsPage::setDlssItemEnabled(const bool enabled)
@@ -203,7 +216,7 @@ void Launcher::GraphicsPage::setDlssItemEnabled(const bool enabled)
 
 void Launcher::GraphicsPage::downloadDlss()
 {
-    if (mDlssInstalled || mDlssDownload != nullptr)
+    if ((mDlssInstalled && mGenerationInstalled) || mDlssDownload != nullptr)
         return;
 
     const std::filesystem::path& directory = mDlssFolders.mRuntime;
@@ -222,7 +235,8 @@ void Launcher::GraphicsPage::downloadDlss()
         return;
     }
 
-    const DlssLibrary::Download feature = DlssLibrary::download();
+    // One library at a time, the one DLSS starts with first: the end of its download asks for the other.
+    const DlssLibrary::Download feature = mDlssInstalled ? DlssLibrary::generationDownload() : DlssLibrary::download();
     auto download = std::make_unique<DlssDownload>(feature, Files::pathToQString(directory / feature.mFileName));
     if (!download->mFile.open(QIODevice::WriteOnly))
     {
@@ -317,15 +331,25 @@ void Launcher::GraphicsPage::finishDlssDownload()
         return;
     }
 
+    if (mDlssInstalled)
+    {
+        mGenerationInstalled = true;
+        showDlssState();
+        return;
+    }
+
     mDlssInstalled = true;
     setDlssItemEnabled(true);
-    downloadDlssButton->hide();
-    dlssStatusLabel->setText(tr("DLSS is installed."));
+    showDlssState();
 
     const auto found = std::ranges::find(mUpscalers, Rtx::UpscalerChoice::Dlss);
     if (found != mUpscalers.end())
         rayTracingUpscalerComboBox->setCurrentIndex(
             static_cast<std::int32_t>(std::distance(mUpscalers.begin(), found)));
+
+    // What the button was pressed for is both.
+    if (!mGenerationInstalled)
+        downloadDlss();
 }
 
 bool Launcher::GraphicsPage::setupSDL()

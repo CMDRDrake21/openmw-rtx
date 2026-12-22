@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -27,6 +28,12 @@ namespace Rtx
 {
     namespace
     {
+        VkResult submitTo(const Device& device, const VkSubmitInfo2& submit, const VkFence fence)
+        {
+            const std::unique_lock<std::mutex> held = device.holdQueue();
+            return vkQueueSubmit2(device.getQueue(), 1, &submit, fence);
+        }
+
         /// Waits for what `poll` answers for — `VK_SUCCESS` once done, `VK_NOT_READY` while it runs, an
         /// error where the asking failed, which ends as a device that failed — and logs how long `what` ran to its
         /// end, and at every doubling past a quarter of a second while it runs, with what `where` says of the queue.
@@ -114,7 +121,7 @@ namespace Rtx
                 .signalSemaphoreInfoCount = 0,
                 .pSignalSemaphoreInfos = nullptr,
             };
-            checkVk(mDevice, vkQueueSubmit2(mDevice.getQueue(), 1, &submit, fence.get()), "vkQueueSubmit2");
+            checkVk(mDevice, submitTo(mDevice, submit, fence.get()), "vkQueueSubmit2");
 
             watchToItsEnd(
                 "deferred batch " + std::to_string(at + 1),
@@ -181,7 +188,7 @@ namespace Rtx
         if (watched)
             Log(Debug::Info) << "submit " << value << " while " << Crash::ownNote();
 
-        checkVk(mDevice, vkQueueSubmit2(mDevice.getQueue(), 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2");
+        checkVk(mDevice, submitTo(mDevice, submit, VK_NULL_HANDLE), "vkQueueSubmit2");
 
         [[maybe_unused]] const std::uint64_t taken = timeline.next();
         assert(taken == value && "a timeline value taken off the device's thread between the signal and the submit");

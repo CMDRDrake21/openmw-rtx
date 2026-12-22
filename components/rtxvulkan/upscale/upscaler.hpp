@@ -92,6 +92,13 @@ namespace Rtx
         /// `into`.
         void declareShared(VkExtent2D render, VkExtent2D output, std::vector<ArenaImage>& into) const;
 
+        /// Asks that the depth and the motion the upscaler is handed outlive it to the frame's end, from the next
+        /// `declareShared` on. **DLSS alone**, whose images they are.
+        void keepGuides();
+
+        /// The last frame's, under DLSS that was asked to keep them; else nothing.
+        std::optional<UpscaleGuides> getGuides() const;
+
         /// How many images `declareShared` declares.
         std::size_t getSharedCount() const;
 
@@ -125,6 +132,8 @@ namespace Rtx
 
         /// Before the backend, which the constructor makes it Ready by.
         DlssAvailability mDlss;
+
+        bool mKeepsGuides = false;
 
         /// The one backend the constructor resolved, fixed for the run: a settings change asks for
         /// a restart, so nothing swaps it afterwards.

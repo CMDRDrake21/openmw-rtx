@@ -57,6 +57,8 @@ namespace MWGui
 
         MyGUI::ComboBox* mRayTracingUpscale{};
         MyGUI::ComboBox* mRayTracingUpscaler{};
+        MyGUI::ComboBox* mRayTracingFrameGeneration{};
+        MyGUI::ComboBox* mRayTracingReflex{};
         MyGUI::ScrollBar* mRayTracingBounceRays{};
         std::span<const Rtx::UpscalerChoice> mUpscalers;
 
@@ -99,6 +101,11 @@ namespace MWGui
         void onVSyncModeChanged(MyGUI::ComboBox* sender, std::size_t pos);
         void onRayTracingUpscaleChanged(MyGUI::ComboBox* sender, std::size_t pos);
         void onRayTracingUpscalerChanged(MyGUI::ComboBox* sender, std::size_t pos);
+        void onRayTracingFrameGenerationChanged(MyGUI::ComboBox* sender, std::size_t pos);
+        void onRayTracingReflexChanged(MyGUI::ComboBox* sender, std::size_t pos);
+
+        /// Applies a change the renderer reads where it is made, and says that it waits for a restart.
+        void applyAtRestart();
 
         void onRebindAction(MyGUI::Widget* sender);
         void onInputTabMouseWheel(MyGUI::Widget* sender, std::int32_t rel);

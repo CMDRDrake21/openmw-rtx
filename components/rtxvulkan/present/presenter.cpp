@@ -1,6 +1,11 @@
 #include "presenter.hpp"
 
+#include <array>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -35,16 +40,23 @@ namespace Rtx
         }
     }
 
-    Presenter::Presenter(
-        const Device& device, std::unique_ptr<Surface> surface, SDL_Window* window, const VerticalSync verticalSync)
+    Presenter::Presenter(const Device& device, std::unique_ptr<Surface> surface, SDL_Window* window,
+        const VerticalSync verticalSync, const ReflexMode reflex, const PresentsFrom caller)
         : mDevice(device)
         , mAsked(drawableSize(window))
         , mSurface(std::move(surface))
-        , mSwapchain(device, *mSurface, mAsked, verticalSync)
+        , mSwapchain(device, *mSurface, mAsked, verticalSync, caller)
+        , mLatency(
+              reflex != ReflexMode::Off && device.hasLowLatency() ? std::make_unique<Latency>(device, reflex) : nullptr)
     {
+        if (reflex != ReflexMode::Off && mLatency == nullptr)
+            Log(Debug::Warning) << "NVIDIA Reflex is off: the driver does not offer VK_NV_low_latency2";
         try
         {
             makeImageSync();
+            adoptLatency();
+            if (caller == PresentsFrom::Pacer)
+                mPacer = std::make_unique<PresentPacer>(device, mSwapchain, mLatency.get());
         }
         catch (...)
         {
@@ -64,6 +76,7 @@ namespace Rtx
     {
         // Through `tearDown`, because this runs from a destructor and from the `catch` that tidies
         // up after a constructor that failed, and throwing out of either is `std::terminate`.
+        tearDown("the frames on their way to the screen were not shown", [&] { mPacer.reset(); });
         tearDown("the device would not finish before the presenter was taken apart", [&] { mDevice.waitIdle(); });
 
         // Before the swapchain and the surface, which go after this as members, in that order.
@@ -186,6 +199,7 @@ namespace Rtx
     {
         // The swapchain goes before its surface, which must outlive it, and no old swapchain is
         // handed to the new one, which cannot cross surfaces.
+        quieten();
         mDevice.waitIdle();
         releaseImageSync();
         mSwapchain.release();
@@ -201,6 +215,7 @@ namespace Rtx
         if (!mSwapchain.renew(extent))
             surfaceLost();
         makeImageSync();
+        adoptLatency();
     }
 
     void Presenter::remake(const VkExtent2D extent)
@@ -208,14 +223,80 @@ namespace Rtx
         // The sync released between the idle and the recreate, because the present fences it waits
         // are the only word that the presentation engine is done with the old swapchain's images,
         // and destroying a swapchain with a present still reading one is invalid usage.
+        quieten();
         mDevice.waitIdle();
         releaseImageSync();
         if (!mSwapchain.recreate(extent))
             surfaceLost();
         makeImageSync();
+        adoptLatency();
     }
 
-    std::optional<Presenter::Taken> Presenter::take()
+    void Presenter::adoptLatency()
+    {
+        if (mLatency != nullptr && mSwapchain.isMade())
+            mSwapchain.adopt(*mLatency);
+    }
+
+    void Presenter::quieten()
+    {
+        if (mPacer == nullptr)
+            return;
+        mPacer->drain();
+        // What they came to is said of the swapchain that goes.
+        static_cast<void>(mPacer->collect());
+    }
+
+    void Presenter::collectPaced()
+    {
+        if (mPacer == nullptr)
+            return;
+        if (const std::optional<Presented> came = mPacer->collect())
+            judge(*came);
+    }
+
+    void Presenter::awaitLatency()
+    {
+        if (mFit == Fit::Lost || !mSwapchain.isMade())
+            return;
+        if (mLatency == nullptr)
+        {
+            mSwapchain.awaitLatency();
+            return;
+        }
+
+        if (mLatency->isPacing())
+            mSwapchain.sleep(*mLatency);
+        else
+            mSwapchain.awaitLatency();
+        mMarks.open(mSwapchain.getNextId(),
+            [&](const VkLatencyMarkerNV marker, const std::uint64_t id) { mSwapchain.mark(*mLatency, marker, id); });
+    }
+
+    void Presenter::markDrawing()
+    {
+        if (mLatency != nullptr && mSwapchain.isMade())
+            mMarks.draw([&](const VkLatencyMarkerNV marker, const std::uint64_t id) {
+                mSwapchain.mark(*mLatency, marker, id);
+            });
+    }
+
+    std::optional<Presenter::Taken> Presenter::take(const std::uint32_t images)
+    {
+        assert((images == 1 || images == 2) && "a present of no image, or of more than a pair");
+        collectPaced();
+
+        const std::optional<TakenImage> first = takeImage();
+        if (!first.has_value())
+            return std::nullopt;
+
+        const std::optional<TakenImage> second = images == 2 ? takeImage() : std::nullopt;
+        return Taken{
+            .mRecording = mDevice.getPool().begin(mCommands[first->mIndex]), .mFirst = *first, .mSecond = second
+        };
+    }
+
+    std::optional<Presenter::TakenImage> Presenter::takeImage()
     {
         if (mFit == Fit::Lost)
             return std::nullopt;
@@ -265,20 +346,14 @@ namespace Rtx
         if (image.mPresented.has_value())
             image.mPresented->settle(mDevice, "the presentation engine letting go of this image");
 
-        return Taken{ .mRecording = mDevice.getPool().begin(mCommands[index]), .mIndex = index, .mAcquisition = slot };
+        return TakenImage{ .mIndex = index, .mAcquisition = slot };
     }
 
-    void Presenter::hand(Taken held, const Image& frame, const ImageUse& frameAt)
+    void Presenter::blitOnto(const VkCommandBuffer commands, const std::uint32_t index, const Image& source) const
     {
-        const std::uint32_t index = held.mIndex;
-        Acquisition& acquisition = mAcquiring[held.mAcquisition];
-        SwapImage& image = mImages[index];
-        Recording& recording = held.mRecording;
-        const VkCommandBuffer commands = recording.get();
-
         const VkExtent2D extent = mSwapchain.getExtent();
         const osg::Vec2i frameSize(
-            static_cast<std::int32_t>(frame.getWidth()), static_cast<std::int32_t>(frame.getHeight()));
+            static_cast<std::int32_t>(source.getWidth()), static_cast<std::int32_t>(source.getHeight()));
         const Misc::Presentation presentation = Misc::present(
             frameSize, osg::Vec2i(static_cast<std::int32_t>(extent.width), static_cast<std::int32_t>(extent.height)));
         const osg::Vec2i& origin = presentation.mShownOrigin;
@@ -291,13 +366,10 @@ namespace Rtx
         const ImageUse firstWrite = letterboxed ? Use::sClearWrite : Use::sBlitWrite;
         // The source scope names the stage the acquire semaphore is waited at: a first scope of
         // `NONE` chains to no wait and the transition could run before the image is ours. Every
-        // transfer stage, because the first write is the clear or the blit. The frame's own
-        // transition is in the same batch, where it is not already where the blit reads it.
+        // transfer stage, because the first write is the clear or the blit.
         Barriers taken(commands);
         taken.add(imageBarrier(presented, 0, 1,
             ImageUse{ VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, 0 }, firstWrite));
-        if (frameAt != Use::sBlitRead)
-            frame.addTransition(taken, frameAt, Use::sBlitRead);
         taken.flush();
 
         if (letterboxed)
@@ -320,42 +392,96 @@ namespace Rtx
         // Nearest where the frame is shown pixel for pixel, which copies it exactly; linear where it
         // is scaled, which a nearest scale turns into uneven rows and columns.
         const VkFilter filter = shown == frameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-        vkCmdBlitImage(commands, frame.getHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presented,
+        vkCmdBlitImage(commands, source.getHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presented,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, filter);
 
         Barriers handed(commands);
         handed.add(imageBarrier(presented, 0, 1, Use::sBlitWrite, Use::sPresent));
+        handed.flush();
+    }
+
+    void Presenter::hand(Taken held, const Image& frame, const ImageUse& frameAt, const Image* const ahead)
+    {
+        assert((!held.mSecond.has_value() || ahead != nullptr) && "a second image taken for nothing");
+
+        // The first image goes to the screen first, so it is the generated frame's where there are two.
+        const TakenImage& real = held.mSecond.has_value() ? *held.mSecond : held.mFirst;
+        Recording& recording = held.mRecording;
+        const VkCommandBuffer commands = recording.get();
+
+        // The frame's own transition, where it is not already where the blit reads it.
+        if (frameAt != Use::sBlitRead)
+        {
+            Barriers taken(commands);
+            frame.addTransition(taken, frameAt, Use::sBlitRead);
+            taken.flush();
+        }
+
+        if (held.mSecond.has_value())
+            blitOnto(commands, held.mFirst.mIndex, *ahead);
+        blitOnto(commands, real.mIndex, frame);
 
         // Back where the next frame's passes expect to find it.
+        Barriers handed(commands);
         frame.addTransition(handed, Use::sBlitRead, PresentTarget::sResting);
         handed.flush();
 
         // The pool's submit, so it signals the timeline and carries what was deferred ahead of the
-        // blit — and waits the acquire and signals the present beside that.
-        const VkSemaphoreSubmitInfo wait{
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .pNext = nullptr,
-            .semaphore = acquisition.mSemaphore.get(),
-            .value = 0,
-            .stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-            .deviceIndex = 0,
+        // blit — and waits each acquire and signals each present beside that.
+        const auto semaphoreOf = [](const VkSemaphore semaphore, const VkPipelineStageFlags2 stage) {
+            return VkSemaphoreSubmitInfo{
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .pNext = nullptr,
+                .semaphore = semaphore,
+                .value = 0,
+                .stageMask = stage,
+                .deviceIndex = 0,
+            };
         };
-        const VkSemaphoreSubmitInfo signal{
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .pNext = nullptr,
-            .semaphore = image.mRendered.get(),
-            .value = 0,
-            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .deviceIndex = 0,
+        std::array<VkSemaphoreSubmitInfo, 2> waits{};
+        std::array<VkSemaphoreSubmitInfo, 2> signals{};
+        std::size_t images = 0;
+        const auto carry = [&](const TakenImage& image) {
+            waits[images]
+                = semaphoreOf(mAcquiring[image.mAcquisition].mSemaphore.get(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
+            signals[images] = semaphoreOf(mImages[image.mIndex].mRendered.get(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+            ++images;
         };
-        const std::uint64_t blitted = std::move(recording).submit(
-            std::span<const VkSemaphoreSubmitInfo>(&wait, 1), std::span<const VkSemaphoreSubmitInfo>(&signal, 1));
+        carry(held.mFirst);
+        if (held.mSecond.has_value())
+            carry(*held.mSecond);
+        const std::uint64_t blitted
+            = std::move(recording).submit(std::span(waits).first(images), std::span(signals).first(images));
 
-        acquisition.mBlit = blitted;
-        image.mBlitOn = blitted;
+        const auto handOver = [&](const TakenImage& image) {
+            mAcquiring[image.mAcquisition].mBlit = blitted;
+            SwapImage& written = mImages[image.mIndex];
+            written.mBlitOn = blitted;
+            return PresentPacer::Shown{ .mFinished = written.mRendered.get(),
+                .mIndex = image.mIndex,
+                .mPresented = written.mPresented.has_value() ? &*written.mPresented : nullptr };
+        };
 
-        switch (mSwapchain.present(
-            image.mRendered.get(), index, image.mPresented.has_value() ? &*image.mPresented : nullptr))
+        const auto mark
+            = [&](const VkLatencyMarkerNV marker, const std::uint64_t id) { mSwapchain.mark(*mLatency, marker, id); };
+        const std::uint64_t id = mSwapchain.passId(mLatency != nullptr ? mMarks.present(mark) : 0);
+
+        PresentPacer::Batch batch{ .mGenerated = std::nullopt, .mReal = {}, .mFilled = blitted, .mId = id };
+        if (held.mSecond.has_value())
+            batch.mGenerated = handOver(held.mFirst);
+        batch.mReal = handOver(real);
+        if (mPacer != nullptr)
+            mPacer->show(batch);
+        else
+            judge(mSwapchain.present(batch.mReal.mFinished, batch.mReal.mIndex, batch.mReal.mPresented, id));
+
+        if (mLatency != nullptr)
+            mMarks.presented(mark);
+    }
+
+    void Presenter::judge(const Presented came)
+    {
+        switch (came)
         {
             case Presented::Shown:
                 mRemade = false;

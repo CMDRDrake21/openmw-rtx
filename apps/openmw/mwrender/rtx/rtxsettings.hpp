@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <components/rtx/frame/reconstruction.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/renderprofile.hpp>
 #include <components/rtx/frame/upscale.hpp>
 
@@ -18,6 +19,8 @@ namespace MWRender
         /// A mode an upscaler runs at, never `Off`: no upscaler is `mUpscaler`'s to say.
         Rtx::Upscale mUpscale = Rtx::Upscale::Balanced;
         Rtx::UpscalerChoice mUpscaler = Rtx::UpscalerChoice::Fsr;
+        Rtx::ReflexMode mReflex = Rtx::ReflexMode::Off;
+        bool mFrameGeneration = false;
         bool mIndirectLighting = true;
         std::int32_t mBounceRays = 1;
         float mDistantLandCells = 0.0f;
@@ -47,6 +50,12 @@ namespace MWRender
 
         /// `RenderProfile::mUpscaler`: the setting.
         Rtx::UpscalerChoice mUpscaler = Rtx::UpscalerChoice::Fsr;
+
+        /// `RenderProfile::mReflex`: the setting, and at least on where frames are generated (`Rtx::reflexUnder`).
+        Rtx::ReflexMode mReflex = Rtx::ReflexMode::Off;
+
+        /// `RenderProfile::mFrameGeneration`: the setting.
+        bool mFrameGeneration = false;
 
         /// `SamplingSwitches::mIndirect`: the setting.
         bool mIndirectLighting = true;

@@ -34,6 +34,10 @@ namespace DlssLibrary
     /// adapter, and the game only uses it when the player asks for DLSS.
     Download download();
 
+    /// Frame generation's library of the same release, which a player who turns `[RTX] frame generation` on needs
+    /// beside the first. Fetched, checked and licensed as that one is.
+    Download generationDownload();
+
     /// The folders DLSS's files are found in, as the host's configuration names them
     /// (`Files::ConfigurationManager`): nothing here picks a folder of its own.
     struct Folders
@@ -56,7 +60,13 @@ namespace DlssLibrary
     /// searches for it.
     bool isFeatureLibrary(const std::filesystem::path& fileName);
 
+    /// The same of frame generation's: `nvngx_dlssg.dll`, and on Linux `libnvidia-ngx-dlssg.so.` and any version.
+    bool isGenerationLibrary(const std::filesystem::path& fileName);
+
     /// Whether either folder holds a feature library. A folder that is unnamed, empty or cannot be
     /// listed holds none.
     bool installedIn(const Folders& folders);
+
+    /// The same of frame generation's library.
+    bool generationInstalledIn(const Folders& folders);
 }

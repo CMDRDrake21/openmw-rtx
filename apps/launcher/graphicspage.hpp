@@ -51,6 +51,7 @@ namespace Launcher
 
         void buildUpscalerItems();
         void refreshDlssState();
+        void showDlssState();
         void setDlssItemEnabled(bool enabled);
 
         QVector<QStringList> mResolutionsPerScreen;
@@ -66,6 +67,9 @@ namespace Launcher
         std::unique_ptr<DlssDownload> mDlssDownload;
 
         bool mDlssInstalled = false;
+
+        /// The same of frame generation's library, which DLSS runs without.
+        bool mGenerationInstalled = false;
         std::int32_t mLoadedDistantLandCells = 0;
 
         static QStringList getAvailableResolutions(std::int32_t screen);

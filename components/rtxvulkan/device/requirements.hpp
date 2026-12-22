@@ -170,6 +170,9 @@ namespace Rtx
         PresentFencesExt,
         PresentIds,
         PresentWait,
+
+        /// NVIDIA Reflex, without NVIDIA's library: `Latency` is what drives it.
+        LowLatency,
         Checkpoints,
         BufferMarkers,
         UncachedMarkers,
@@ -188,6 +191,7 @@ namespace Rtx
         std::pair{ DeviceOption::PresentFencesExt, std::string_view("present fences (EXT)") },
         std::pair{ DeviceOption::PresentIds, std::string_view("present ids") },
         std::pair{ DeviceOption::PresentWait, std::string_view("present wait") },
+        std::pair{ DeviceOption::LowLatency, std::string_view("low latency") },
         std::pair{ DeviceOption::Checkpoints, std::string_view("checkpoints") },
         std::pair{ DeviceOption::BufferMarkers, std::string_view("buffer markers") },
         std::pair{ DeviceOption::UncachedMarkers, std::string_view("uncached markers") },

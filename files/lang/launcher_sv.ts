@@ -489,6 +489,10 @@ de ordinarie fonterna i Morrowind. Bocka denna ruta om du ändå föredrar ordin
         <translation>DLSS är inte installerat. &lt;a href=&quot;%1&quot;&gt;NVIDIAs licens&lt;/a&gt; gäller.</translation>
     </message>
     <message>
+        <source>DLSS is installed, without its frame generation. &lt;a href=&quot;%1&quot;&gt;NVIDIA&apos;s licence&lt;/a&gt; applies.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Avbryt</translation>
     </message>

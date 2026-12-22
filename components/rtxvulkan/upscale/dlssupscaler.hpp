@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -43,6 +44,14 @@ namespace Rtx
 
         /// DLSS runs.
         Ready,
+    };
+
+    /// What a frame was upscaled by that a frame generator reads as well: reversed device depth (`upscaleDepth`), and
+    /// each pixel's previous place less this one's, both in the traced extent's pixels.
+    struct UpscaleGuides
+    {
+        const Image& mDepth;
+        const Image& mMotion;
     };
 
     /// NVIDIA DLSS Ray Reconstruction, through the NGX runtime the driver installs: one learned pass that denoises the
@@ -107,6 +116,13 @@ namespace Rtx
         /// output, which the display reads, and the depth, the motion and the three guides the guide
         /// pass writes for NGX, which nothing past the upscale reads.
         static void declareShared(VkExtent2D render, VkExtent2D output, std::vector<ArenaImage>& into);
+
+        /// Keeps the depth and the motion of `declared`, what `declareShared` appended, past the upscale and to the
+        /// frame's end, for a frame generator that reads them behind the interface (`getGuides`).
+        static void keepGuides(std::span<ArenaImage> declared);
+
+        /// The last frame's depth and motion as `record` left them, in `Dlss::sNgxRead`: nothing before `resize`.
+        std::optional<UpscaleGuides> getGuides() const;
 
         /// How many images `declareShared` declares.
         static std::size_t getSharedCount();

@@ -315,13 +315,13 @@ namespace Rtx
             /// **A handle ended at once is held by `Rtx::Immediate` only where the graveyard cannot outlive it.**
             /// Everything else is `Owned`, which buries, so a handle a submit may still read is never ended under
             /// it. The three outside it say why where they are declared: the clock's semaphore and the pipeline
-            /// cache, which the device takes apart after its graveyard, and the swapchain.
+            /// cache, which the device takes apart after its graveyard, and the swapchain with what Reflex signals on it.
             LineRule{ .mName = "onlyWhatOutlivesTheGraveyardIsEndedAtOnce",
                 .mPlaces = { sBackend },
                 .mMatch = [](std::string_view code) { return spelled(code, "Immediate<"); },
                 .mExample = "Immediate<VkFence, vkDestroyFence> mFence;",
                 .mAllowedFiles = { "timeline.hpp", "timeline.cpp", "pipelinecache.hpp", "pipelinecache.cpp",
-                    "swapchain.hpp", "swapchain.cpp" },
+                    "swapchain.hpp", "swapchain.cpp", "latency.hpp" },
                 .mFix = "hold it as Owned, which buries it" },
             /// **A call on the device says a lost device as one**: `checkVk` takes the device wherever one stands,
             /// so `VK_ERROR_DEVICE_LOST` from any call ends as a crash with the fault, and the form without one is

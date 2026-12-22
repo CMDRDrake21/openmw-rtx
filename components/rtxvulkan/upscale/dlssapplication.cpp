@@ -49,6 +49,14 @@ namespace Rtx::Dlss
             return names;
         }
 
+        /// `more`, less what `names` holds already: an extension two features ask for is enabled once.
+        void addNew(std::vector<std::string>& names, const std::vector<std::string>& more)
+        {
+            for (const std::string& name : more)
+                if (std::ranges::find(names, name) == names.end())
+                    names.push_back(name);
+        }
+
         /// The extensions every NGX feature needs, as the core lists them for a caller that names no
         /// feature (`NVSDK_NGX_VULKAN_RequiredExtensions`).
         struct CoreExtensions
@@ -82,7 +90,8 @@ namespace Rtx::Dlss
         return told ? Debug::Info : Debug::Debug;
     }
 
-    Application::Application(const DlssLibrary::Folders& folders)
+    Application::Application(const DlssLibrary::Folders& folders, const bool generates)
+        : mGenerates(generates)
     {
         // NGX's own level `On`, its errors and its steps, and not `Verbose`, which repeats every
         // configuration file it looks for at every feature. The game's log is the one sink: no
@@ -109,13 +118,21 @@ namespace Rtx::Dlss
             mDataPath = std::filesystem::temp_directory_path(error).wstring();
     }
 
-    Ngx::FeatureDiscoveryInfo Application::discovery() const
+    std::vector<Ngx::Feature> Application::askedFeatures() const
+    {
+        std::vector<Ngx::Feature> asked{ Ngx::Feature::RayReconstruction };
+        if (mGenerates)
+            asked.push_back(Ngx::Feature::FrameGeneration);
+        return asked;
+    }
+
+    Ngx::FeatureDiscoveryInfo Application::discovery(const Ngx::Feature feature) const
     {
         // Zeroed, as the API means its structures and flag sets to start.
         // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
         Ngx::FeatureDiscoveryInfo info{};
         info.SDKVersion = Ngx::sApiVersion;
-        info.FeatureId = Ngx::Feature::RayReconstruction;
+        info.FeatureId = feature;
         info.Identifier.IdentifierType = Ngx::ApplicationKind::Project;
         info.Identifier.Value.Project.ProjectId = sProjectId;
         info.Identifier.Value.Project.EngineType = Ngx::Engine::Custom;
@@ -138,13 +155,18 @@ namespace Rtx::Dlss
         if (ngx == nullptr)
             return {};
 
-        const Ngx::FeatureDiscoveryInfo info = discovery();
-        std::uint32_t count = 0;
-        VkExtensionProperties* properties = nullptr;
-        const Ngx::Result result = ngx->GetFeatureInstanceExtensionRequirements(&info, &count, &properties);
-        if (result == Ngx::Result::NotImplemented)
-            return coreExtensions(*ngx).mInstance;
-        return namesOf(result, count, properties);
+        std::vector<std::string> names;
+        for (const Ngx::Feature feature : askedFeatures())
+        {
+            const Ngx::FeatureDiscoveryInfo info = discovery(feature);
+            std::uint32_t count = 0;
+            VkExtensionProperties* properties = nullptr;
+            const Ngx::Result result = ngx->GetFeatureInstanceExtensionRequirements(&info, &count, &properties);
+            addNew(names,
+                result == Ngx::Result::NotImplemented ? coreExtensions(*ngx).mInstance
+                                                      : namesOf(result, count, properties));
+        }
+        return names;
     }
 
     std::vector<std::string> Application::requiredDeviceExtensions(
@@ -157,13 +179,18 @@ namespace Rtx::Dlss
         if (ngx == nullptr)
             return {};
 
-        const Ngx::FeatureDiscoveryInfo info = discovery();
-        std::uint32_t count = 0;
-        VkExtensionProperties* properties = nullptr;
-        const Ngx::Result result
-            = ngx->GetFeatureDeviceExtensionRequirements(instance, physicalDevice, &info, &count, &properties);
-        std::vector<std::string> names
-            = result == Ngx::Result::NotImplemented ? coreExtensions(*ngx).mDevice : namesOf(result, count, properties);
+        std::vector<std::string> names;
+        for (const Ngx::Feature feature : askedFeatures())
+        {
+            const Ngx::FeatureDiscoveryInfo info = discovery(feature);
+            std::uint32_t count = 0;
+            VkExtensionProperties* properties = nullptr;
+            const Ngx::Result result
+                = ngx->GetFeatureDeviceExtensionRequirements(instance, physicalDevice, &info, &count, &properties);
+            addNew(names,
+                result == Ngx::Result::NotImplemented ? coreExtensions(*ngx).mDevice
+                                                      : namesOf(result, count, properties));
+        }
 
         std::string named;
         for (const std::string& extension : names)

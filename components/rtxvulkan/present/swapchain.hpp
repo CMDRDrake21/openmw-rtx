@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@ namespace Rtx
     VkPresentModeKHR presentModeFor(std::span<const VkPresentModeKHR> modes, VerticalSync mode);
 
     class Device;
+    class Latency;
     class PresentFence;
     class Surface;
 
@@ -79,6 +81,17 @@ namespace Rtx
         Lost,
     };
 
+    /// Whose thread hands images back.
+    enum class PresentsFrom : std::uint8_t
+    {
+        /// The one that acquires them, a frame at a time.
+        Caller,
+
+        /// `PresentPacer`'s, two images a frame. The swapchain then holds more of them, and an acquire leaves room for
+        /// a present while it waits.
+        Pacer,
+    };
+
     /// The images the window presents, and the two calls that hand them back and forth. The
     /// renderer renders into an image of its own and blits, because the format a surface offers is
     /// not one a compute shader may store to.
@@ -86,15 +99,31 @@ namespace Rtx
     {
     public:
         /// @param surface what the images are presented to, which outlives this.
-        Swapchain(const Device& device, const Surface& surface, VkExtent2D extent, VerticalSync verticalSync);
+        /// @param caller whose thread presents.
+        Swapchain(const Device& device, const Surface& surface, VkExtent2D extent, VerticalSync verticalSync,
+            PresentsFrom caller);
 
         /// Takes the next image into `index` where the answer is `Image`.
         Acquired acquire(VkSemaphore ready, std::uint32_t& index);
 
-        /// Hands the image back.
+        /// Takes the id the next present carries, spent whatever comes of it (`PresentIds::pass`).
+        std::uint64_t passId(const std::uint64_t least) { return mIds.pass(least); }
+
+        /// The lowest id a present not yet made may carry.
+        std::uint64_t getNextId() const { return mIds.getNext(); }
+
+        /// Hands the image back, through the queue the device presents by.
         /// @param presented signalled when the presentation engine has finished with the image, and
         ///        told whether this present owes it, or null where the device offers no such fence.
-        Presented present(VkSemaphore finished, std::uint32_t index, PresentFence* presented);
+        /// @param id what `passId` answered for it, or nought for a present nothing waits for or marks.
+        Presented present(VkSemaphore finished, std::uint32_t index, PresentFence* presented, std::uint64_t id);
+
+        /// Marks where a frame stands, on the handle as Vulkan asks it held.
+        void mark(const Latency& latency, VkLatencyMarkerNV marker, std::uint64_t id) const;
+
+        /// Asks the driver's pacing on the handle that stands, and stands until it lets the next frame begin.
+        void adopt(Latency& latency) const;
+        void sleep(Latency& latency) const;
 
         /// Waits until the present two before the next frame's is on the screen, where the device
         /// offers the wait and the images meet the refresh: DXVK's maximum frame latency of two,
@@ -156,7 +185,12 @@ namespace Rtx
         VkExtent2D mExtent{};
         std::vector<VkImage> mImages;
 
-        /// The handle's own, so they start again with it.
+        /// The handle's own, so they start again with it. The thread's that acquires.
         PresentIds mIds;
+
+        const PresentsFrom mCaller;
+
+        /// Vulkan leaves two threads on one swapchain to the caller: an acquire, a present and a mark each hold it.
+        mutable std::mutex mHeld;
     };
 }

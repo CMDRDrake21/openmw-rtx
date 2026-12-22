@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -15,7 +16,17 @@ namespace Rtx
         /// The id the next present carries. **Spent whether or not the queue takes it**: an id passed once is never
         /// passed again on the handle (`VUID-VkPresentIdKHR-presentIds-04999`), and a present the surface refused
         /// as out of date may be followed by another before the presenter rebuilds.
-        constexpr std::uint64_t pass() { return ++mPassed; }
+        ///
+        /// @param least the lowest it may be, where the frame was already told of under an id of its own
+        ///        (`LatencyMarks`).
+        constexpr std::uint64_t pass(const std::uint64_t least = 0)
+        {
+            mPassed = std::max(mPassed + 1, least);
+            return mPassed;
+        }
+
+        /// What `pass` would answer, not spent.
+        constexpr std::uint64_t getNext() const { return mPassed + 1; }
 
         /// The queue took the present the last id was passed with.
         constexpr void queued()

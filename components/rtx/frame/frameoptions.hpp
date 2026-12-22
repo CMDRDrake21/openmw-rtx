@@ -74,6 +74,10 @@ namespace Rtx
         /// not the picture: nothing traces it, and a frame with none pays nothing for it.
         DebugLines mDebug{};
 
+        /// Whether the world stands still under the frame, behind a menu that pauses the game: such a frame has nothing
+        /// between it and the last, and none is generated (`RenderProfile::mFrameGeneration`).
+        bool mPaused = false;
+
         /// Whether the frame leaves its picture in host memory for `FrameResult::mPixels`, copied by the
         /// frame's own commands after the display curve and before the interface, and digests what it traced
         /// for `FrameResult::mDigest`. For a run that hashes every frame: the copy rides the queue behind the

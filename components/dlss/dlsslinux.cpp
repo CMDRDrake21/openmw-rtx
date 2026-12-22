@@ -18,6 +18,20 @@ namespace DlssLibrary
         };
         static_assert(sDownload.mUrl.find(sVersion) != std::string_view::npos, "a download of another release");
         static_assert(sDownload.mFileName.starts_with(sLibraryPrefix), "a download NGX would not find");
+
+        constexpr std::string_view sGenerationPrefix = "libnvidia-ngx-dlssg.so.";
+
+        constexpr Download sGenerationDownload{
+            .mUrl
+            = "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Linux_x86_64/rel/"
+              "libnvidia-ngx-dlssg.so.310.9.16",
+            .mFileName = "libnvidia-ngx-dlssg.so.310.9.16",
+            .mSha256 = "574839cae01c835de4d5845c36ca9cf75361f8160bd52397142c36a24e29e6f7",
+            .mBytes = 7391232,
+        };
+        static_assert(
+            sGenerationDownload.mUrl.find(sVersion) != std::string_view::npos, "a download of another release");
+        static_assert(sGenerationDownload.mFileName.starts_with(sGenerationPrefix), "a download NGX would not find");
     }
 
     Download download()
@@ -25,8 +39,18 @@ namespace DlssLibrary
         return sDownload;
     }
 
+    Download generationDownload()
+    {
+        return sGenerationDownload;
+    }
+
     bool isFeatureLibrary(const std::filesystem::path& fileName)
     {
         return fileName.native().starts_with(sLibraryPrefix);
+    }
+
+    bool isGenerationLibrary(const std::filesystem::path& fileName)
+    {
+        return fileName.native().starts_with(sGenerationPrefix);
     }
 }

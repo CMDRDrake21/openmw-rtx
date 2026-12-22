@@ -65,5 +65,18 @@ namespace Rtx
                 },
                 "one present queued twice");
         }
+
+        /// **An id a frame was told of ahead of its present is the one the present carries**, past the ids of the
+        /// frames never shown, and the ones after it go on from there.
+        TEST(RtxPresentIdsTest, aPresentCarriesTheIdItsFrameWasMarkedUnder)
+        {
+            PresentIds ids;
+            EXPECT_EQ(ids.getNext(), 1u);
+            EXPECT_EQ(ids.pass(1), 1u);
+            EXPECT_EQ(ids.pass(5), 5u) << "three frames were marked and never shown";
+            EXPECT_EQ(ids.pass(), 6u);
+            EXPECT_EQ(ids.pass(2), 7u) << "an id is never passed twice";
+            EXPECT_EQ(ids.getNext(), 8u);
+        }
     }
 }

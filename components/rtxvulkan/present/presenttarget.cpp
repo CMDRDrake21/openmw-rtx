@@ -21,14 +21,15 @@ namespace Rtx
                     | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT };
         }
 
-        /// The interface draws what is shown whole, and a present and a read back copy it.
+        /// The interface draws what is shown whole, a present and a read back copy it, and a frame generator samples
+        /// it.
         ImageDescription shownDescription(const std::uint32_t width, const std::uint32_t height)
         {
             return ImageDescription{ .mWidth = width,
                 .mHeight = height,
                 .mFormat = PresentTarget::sShownFormat,
-                .mUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                    | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+                .mUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                    | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
         }
 
         /// The curve writes it as a storage image, and a read back copies it.

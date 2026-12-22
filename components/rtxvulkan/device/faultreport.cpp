@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <format>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -111,6 +112,7 @@ namespace Rtx
         const std::vector<VkCheckpointDataNV> passed = enumerateVk<VkCheckpointDataNV>(
             "vkGetQueueCheckpointDataNV",
             [&](std::uint32_t* count, VkCheckpointDataNV* into) {
+                const std::unique_lock<std::mutex> held = mDevice.holdQueue();
                 mEntries.mCheckpointData(mDevice.getQueue(), count, into);
                 return VK_SUCCESS;
             },

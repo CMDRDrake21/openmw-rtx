@@ -6,6 +6,7 @@
 #include "exposurerule.hpp"
 #include "frameextents.hpp"
 #include "reconstruction.hpp"
+#include "reflex.hpp"
 #include "surfaceview.hpp"
 #include "upscale.hpp"
 
@@ -40,6 +41,14 @@ namespace Rtx
         /// that says nothing asks for FSR, so a measured picture does not change with the card it was
         /// measured on; a played session takes its value from `[RTX] upscaler`.
         UpscalerChoice mUpscaler = UpscalerChoice::Fsr;
+
+        /// Whether NVIDIA Reflex paces the frames a window is shown, where the device has it. Fixed for the
+        /// renderer's life, as the next is.
+        ReflexMode mReflex = ReflexMode::Off;
+
+        /// Whether DLSS makes a frame between every two shown in a window, where the device and the player's library
+        /// allow it. A run that measures or writes pictures presents nothing and generates nothing.
+        bool mFrameGeneration = false;
 
         /// What every frame asks of the reconstruction, before the upscaler has its say —
         /// `Reconstruction::resolve` is the rule. Jitter is off unless something puts the frames

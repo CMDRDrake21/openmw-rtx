@@ -1287,6 +1287,7 @@ namespace MWRender
             .mLoss = std::exchange(mLoss, Rtx::HistoryLoss::None),
             .mReconstruction = mRun.getReconstruction(),
             .mExposure = mRun.getExposure(),
+            .mPaused = frame.mPaused,
             .mReadBack = mRun.wantsFrameCopy(),
         };
 

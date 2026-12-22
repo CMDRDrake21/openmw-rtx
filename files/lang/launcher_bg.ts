@@ -488,6 +488,10 @@ to default Morrowind fonts. Check this box if you still prefer original fonts ov
         <translation>DLSS не е инсталиран. Важи &lt;a href=&quot;%1&quot;&gt;лицензът на NVIDIA&lt;/a&gt;.</translation>
     </message>
     <message>
+        <source>DLSS is installed, without its frame generation. &lt;a href=&quot;%1&quot;&gt;NVIDIA&apos;s licence&lt;/a&gt; applies.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Отказ</translation>
     </message>

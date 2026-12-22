@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -56,11 +57,34 @@ namespace Rtx
         bool mMarkers = false;
         bool mCheckpoints = false;
 
+        /// Whether the run asks for NVIDIA Reflex (`Device::hasLowLatency`), where the driver offers it.
+        bool mLowLatency = false;
+
+        /// Whether a queue family presents to the run's window, handed over where the run shows frames from a thread
+        /// of its own and so asks for a queue beside the frame's (`Device::getPresentQueue`); null where it does not.
+        PhysicalDevice::PresentQuery mPresentsApart{};
+
         /// The device extensions something besides the renderer needs of this device, asked once it is
         /// chosen and before it is made, since none can be enabled after: an upscaler's runtime. Each
         /// is enabled where the device offers it; null for none.
         std::function<std::vector<std::string>(VkInstance, VkPhysicalDevice, const DriverProfile&)> mAskedExtensions{};
     };
+
+    /// A queue of a device, by its family and its place there.
+    struct QueueAt
+    {
+        std::uint32_t mFamily = 0;
+        std::uint32_t mIndex = 0;
+
+        constexpr bool operator==(const QueueAt& other) const = default;
+    };
+
+    /// The queue presents made beside the frame's own work go through, of a device whose frame is on the first queue of
+    /// `family`: **one the frame's work never stands on**, since a present waits its turn behind what its queue was
+    /// given before it. A compute family that presents first, which the hardware runs beside the graphics one; else a
+    /// second queue of the frame's own; else none.
+    std::optional<QueueAt> presentQueueAmong(std::span<const VkQueueFamilyProperties> families, std::uint32_t family,
+        const std::function<bool(std::uint32_t)>& presents);
 
     /// Which `VkObjectType` a handle is, so `Device::setName` takes the handle and never a type a caller
     /// could get wrong. Every handle this backend names is listed; one that is not is a compile error.
@@ -144,6 +168,21 @@ namespace Rtx
 
         VkDevice getHandle() const { return mHandle.get(); }
         VkQueue getQueue() const { return mQueue; }
+
+        /// The one caller on the frame's queue while it stands: Vulkan leaves two threads on one queue to the caller,
+        /// and a present may come off a thread of its own (`PresentPacer`). **Let go of before an answer is judged**,
+        /// as the report of a lost device calls on the queue again.
+        [[nodiscard]] std::unique_lock<std::mutex> holdQueue() const { return std::unique_lock(mQueueHeld); }
+
+        /// The queue presents go through: the frame's own, or one beside it where the run asked for one and the device
+        /// has one (`DeviceReport::mPresentsApart`).
+        VkQueue getPresentQueue() const { return mPresentQueue; }
+        std::uint32_t getPresentFamily() const { return mPresentFamily; }
+        bool presentsApart() const { return mPresentQueue != mQueue; }
+        [[nodiscard]] std::unique_lock<std::mutex> holdPresentQueue() const
+        {
+            return std::unique_lock(presentsApart() ? mPresentHeld : mQueueHeld);
+        }
         std::uint32_t getQueueFamily() const { return mPhysicalDevice.getQueueFamily(); }
         const PhysicalDevice& getPhysicalDevice() const { return mPhysicalDevice; }
 
@@ -184,6 +223,12 @@ namespace Rtx
 
         /// Whether a present carries an id and a wait for it can be asked (`Swapchain::awaitLatency`).
         bool hasPresentWait() const { return mPresentWait; }
+
+        /// Whether a present may carry an id at all, which the wait and `Latency`'s marks name it by.
+        bool hasPresentIds() const { return mPresentIds; }
+
+        /// Whether the driver paces frames as NVIDIA Reflex does (`Latency`), and the run asked it to.
+        bool hasLowLatency() const { return mLowLatency; }
 
         /// Handed to every `vkCreate*Pipelines` on this device, so that a shader is compiled once
         /// per change rather than once per pipeline.
@@ -284,12 +329,18 @@ namespace Rtx
         /// Before every member made on it — `Root` says why.
         Root<VkDevice, vkDestroyDevice> mHandle;
         VkQueue mQueue = VK_NULL_HANDLE;
+        VkQueue mPresentQueue = VK_NULL_HANDLE;
+        std::uint32_t mPresentFamily = 0;
+        mutable std::mutex mQueueHeld;
+        mutable std::mutex mPresentHeld;
         PFN_vkSetDebugUtilsObjectNameEXT mSetObjectName = nullptr;
         PFN_vkCmdBeginDebugUtilsLabelEXT mBeginLabel = nullptr;
         PFN_vkCmdEndDebugUtilsLabelEXT mEndLabel = nullptr;
 
         bool mPresentFences = false;
         bool mPresentWait = false;
+        bool mPresentIds = false;
+        bool mLowLatency = false;
         bool mWatchesSubmits = false;
 
         ShaderSet mShaders;

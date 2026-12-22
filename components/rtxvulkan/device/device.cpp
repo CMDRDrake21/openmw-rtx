@@ -106,6 +106,7 @@ namespace Rtx
         taken[static_cast<std::size_t>(DeviceOption::PerformanceQuery)] &= report.mCounters;
         taken[static_cast<std::size_t>(DeviceOption::PresentFencesExt)]
             &= !taken[static_cast<std::size_t>(DeviceOption::PresentFences)];
+        taken[static_cast<std::size_t>(DeviceOption::LowLatency)] &= report.mLowLatency;
         taken[static_cast<std::size_t>(DeviceOption::Checkpoints)] &= report.mCheckpoints;
         taken[static_cast<std::size_t>(DeviceOption::BufferMarkers)] &= report.mMarkers;
         taken[static_cast<std::size_t>(DeviceOption::UncachedMarkers)] &= report.mMarkers;
@@ -164,22 +165,43 @@ namespace Rtx
         mPresentFences = has(DeviceOption::PresentFences) || has(DeviceOption::PresentFencesExt);
         mPresentWait = has(DeviceOption::PresentIds) && has(DeviceOption::PresentWait);
 
-        const float priority = 1.0f;
-        const VkDeviceQueueCreateInfo queue{
-            .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .pNext = nullptr,
-            .flags = 0,
-            .queueFamilyIndex = mPhysicalDevice.getQueueFamily(),
-            .queueCount = 1,
-            .pQueuePriorities = &priority,
+        mPresentIds = has(DeviceOption::PresentIds);
+        mLowLatency = has(DeviceOption::LowLatency) && mPresentIds;
+
+        const std::uint32_t family = mPhysicalDevice.getQueueFamily();
+        std::optional<QueueAt> apart;
+        if (report.mPresentsApart)
+        {
+            const VkPhysicalDevice physical = mPhysicalDevice.getHandle();
+            std::uint32_t count = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
+            std::vector<VkQueueFamilyProperties> families(count);
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
+            apart = presentQueueAmong(
+                families, family, [&](const std::uint32_t asks) { return report.mPresentsApart(physical, asks); });
+        }
+
+        constexpr std::array priorities{ 1.0f, 1.0f };
+        const auto queueOf = [&](const std::uint32_t of, const std::uint32_t count) {
+            return VkDeviceQueueCreateInfo{
+                .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+                .pNext = nullptr,
+                .flags = 0,
+                .queueFamilyIndex = of,
+                .queueCount = count,
+                .pQueuePriorities = priorities.data(),
+            };
         };
+        const bool beside = apart.has_value() && apart->mFamily == family;
+        const bool elsewhere = apart.has_value() && apart->mFamily != family;
+        const std::array queues{ queueOf(family, beside ? 2 : 1), queueOf(elsewhere ? apart->mFamily : family, 1) };
 
         const VkDeviceCreateInfo createInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             .pNext = asked,
             .flags = 0,
-            .queueCreateInfoCount = 1,
-            .pQueueCreateInfos = &queue,
+            .queueCreateInfoCount = elsewhere ? 2u : 1u,
+            .pQueueCreateInfos = queues.data(),
             .enabledLayerCount = 0,
             .ppEnabledLayerNames = nullptr,
             .enabledExtensionCount = static_cast<std::uint32_t>(extensions.size()),
@@ -196,7 +218,14 @@ namespace Rtx
         // From here on a throw — a driver that advertises an extension it cannot dispatch, which
         // a load below reports — destroys the members already made, in reverse, and the device's
         // own handle last of all, which is what `Root` is for.
-        vkGetDeviceQueue(mHandle.get(), mPhysicalDevice.getQueueFamily(), 0, &mQueue);
+        vkGetDeviceQueue(mHandle.get(), family, 0, &mQueue);
+        mPresentQueue = mQueue;
+        mPresentFamily = family;
+        if (apart.has_value())
+        {
+            vkGetDeviceQueue(mHandle.get(), apart->mFamily, apart->mIndex, &mPresentQueue);
+            mPresentFamily = apart->mFamily;
+        }
 
         // The required extensions' entry points are volk's, as every other call is, and asked of
         // the device once here, so a driver that advertises an extension it cannot dispatch fails
@@ -257,6 +286,21 @@ namespace Rtx
             Log(Debug::Warning) << "zone counters: the driver offers no VK_KHR_performance_query";
     }
 
+    std::optional<QueueAt> presentQueueAmong(const std::span<const VkQueueFamilyProperties> families,
+        const std::uint32_t family, const std::function<bool(std::uint32_t)>& presents)
+    {
+        for (std::uint32_t at = 0; at < families.size(); ++at)
+        {
+            const VkQueueFamilyProperties& offered = families[at];
+            if (at != family && offered.queueCount > 0 && (offered.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0
+                && (offered.queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0 && presents(at))
+                return QueueAt{ .mFamily = at, .mIndex = 0 };
+        }
+        if (family < families.size() && families[family].queueCount > 1)
+            return QueueAt{ .mFamily = family, .mIndex = 1 };
+        return std::nullopt;
+    }
+
     VkDevice vulkanHandleOf(const Device& device)
     {
         return device.getHandle();
@@ -304,7 +348,10 @@ namespace Rtx
         if (const std::uint64_t submitted = mTimeline->getNext() - 1; submitted > 0)
             mTimeline->waitFor(submitted, "the queue going idle");
 
-        const VkResult result = vkDeviceWaitIdle(mHandle.get());
+        const VkResult result = [&] {
+            const std::scoped_lock held(mQueueHeld, mPresentHeld);
+            return vkDeviceWaitIdle(mHandle.get());
+        }();
 
         // Marked whatever the wait answered. A lost device ends the process below; any other
         // refusal throws, and left unmarked, the graveyard's own assert that the queue is idle

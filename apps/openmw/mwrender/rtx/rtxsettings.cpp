@@ -8,6 +8,7 @@
 
 #include <components/rtx/common/error.hpp>
 #include <components/rtx/frame/reconstruction.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/renderprofile.hpp>
 #include <components/rtx/mirror/cells/read/cellgrid.hpp>
 #include <components/rtx/shaders/gbuffer.h>
@@ -23,6 +24,8 @@ namespace MWRender
         return RtxSettingValues{
             .mUpscale = Settings::rtx().mUpscale.get(),
             .mUpscaler = Settings::rtx().mUpscaler.get(),
+            .mReflex = Settings::rtx().mReflex.get(),
+            .mFrameGeneration = Settings::rtx().mFrameGeneration,
             .mIndirectLighting = Settings::rtx().mIndirectLighting,
             .mBounceRays = Settings::rtx().mBounceRays,
             .mDistantLandCells = Settings::rtx().mDistantLandCells,
@@ -55,6 +58,8 @@ namespace MWRender
         return RtxSettings{
             .mUpscale = values.mUpscale,
             .mUpscaler = values.mUpscaler,
+            .mReflex = Rtx::reflexUnder(values.mReflex, values.mFrameGeneration),
+            .mFrameGeneration = values.mFrameGeneration,
             .mIndirectLighting = values.mIndirectLighting,
             .mBounceRays = static_cast<std::uint32_t>(values.mBounceRays),
             .mMirror = {
@@ -75,6 +80,8 @@ namespace MWRender
     {
         profile.mUpscale = mUpscaler == Rtx::UpscalerChoice::Off ? Rtx::Upscale::Off : mUpscale;
         profile.mUpscaler = mUpscaler;
+        profile.mReflex = mReflex;
+        profile.mFrameGeneration = mFrameGeneration;
         profile.mReconstruction.mSampling.mIndirect = mIndirectLighting;
         profile.mReconstruction.mSampling.mBounceRays = mBounceRays;
         profile.mAnisotropy = mAnisotropy;

@@ -74,6 +74,38 @@ over the mode's ratio: 3 for `ultraperformance`, 2 for `performance`, 1.7 for `b
 under `upscaler = off`. A name this does not know is refused rather than quietly defaulted; an older build's `off` is
 read as `upscaler = off`. Takes effect at once.
 
+### frame generation
+
+| Type | Default |
+|---|---|
+| boolean | false |
+
+DLSS Frame Generation: the card makes a frame between every two the game draws, which looks smoother and answers the
+mouse no faster. It needs `upscaler = dlss` with any `upscale` mode, a GeForce RTX 40 series card or later, and
+NVIDIA's library for it, `nvngx_dlssg.dll` on Windows or `libnvidia-ngx-dlssg.so.*` on Linux, in either folder the
+other DLSS library is looked for in. That library is not part of OpenMW: the launcher's **Download DLSS** button
+fetches it after the first, from the same pinned release and under the same licence. Where anything refuses, the game
+shows its own frames and the log says why in one line, "Frame generation is off".
+
+The generated frame is shown the moment the card has made it, and the game's own frame half a frame later, off a thread
+of its own. It is made with and without the interface in view, so menus and text are not dragged along with the world.
+None is made for a menu that pauses the game, a loading screen, a cut, or the first frame after a resize. The
+`[Frame]` lines and the frame times in the log are the game's own frames'; every half minute a line of its own says how
+many were drawn and how many shown. NVIDIA Reflex is on under it whatever `reflex` says.
+
+It takes about 600 MB of video memory at 3840 by 2160. Read once, where the renderer is made.
+
+### reflex
+
+| Type | Range | Default |
+|---|---|---|
+| string | off, on, boost | off |
+
+NVIDIA Reflex, through the driver's own `VK_NV_low_latency2` and none of NVIDIA's code: the driver holds each frame's
+input back until the card can take the frame, so less time passes between the mouse and the screen. `boost` also keeps
+the card's clocks up where the processor is the slower. On a card or driver without it the setting changes nothing, and
+the log says so. A name this does not know is read as `off`. Read once, where the renderer is made.
+
 ### indirect lighting
 
 | Type | Default |

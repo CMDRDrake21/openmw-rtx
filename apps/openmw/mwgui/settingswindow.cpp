@@ -47,6 +47,7 @@
 #include <components/misc/display.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/rtx/common/menu.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/sdlutil/sdldisplay.hpp>
 #include <components/sdlutil/vsyncmode.hpp>
@@ -145,6 +146,21 @@ namespace
         { Rtx::UpscalerChoice::Dlss, "#{OMWEngine:RayTracingUpscalerDlss}" },
     } };
     static_assert(Rtx::followsMenu(sUpscalerLabels, Rtx::sUpscalerMenu));
+
+    constexpr std::array<Rtx::MenuLabel<Rtx::ReflexMode>, Rtx::sReflexMenu.size()> sReflexLabels{ {
+        { Rtx::ReflexMode::Off, "#{OMWEngine:RayTracingReflexOff}" },
+        { Rtx::ReflexMode::On, "#{OMWEngine:RayTracingReflexOn}" },
+        { Rtx::ReflexMode::Boost, "#{OMWEngine:RayTracingReflexBoost}" },
+    } };
+    static_assert(Rtx::followsMenu(sReflexLabels, Rtx::sReflexMenu));
+
+    /// `[RTX] frame generation` as the box lists it: the game's own frames, and one made between every two.
+    constexpr std::array<bool, 2> sGenerationMenu{ false, true };
+    constexpr std::array<Rtx::MenuLabel<bool>, sGenerationMenu.size()> sGenerationLabels{ {
+        { false, "#{OMWEngine:RayTracingFrameGenerationOff}" },
+        { true, "#{OMWEngine:RayTracingFrameGenerationDlss}" },
+    } };
+    static_assert(Rtx::followsMenu(sGenerationLabels, sGenerationMenu));
 
     template <class Enum>
     void addMenuItems(MyGUI::ComboBox* box, std::span<const Rtx::MenuLabel<Enum>> labels)
@@ -310,6 +326,8 @@ namespace MWGui
         getWidget(mScriptDisabled, "ScriptDisabled");
         getWidget(mRayTracingUpscale, "RayTracingUpscaleList");
         getWidget(mRayTracingUpscaler, "RayTracingUpscalerList");
+        getWidget(mRayTracingFrameGeneration, "RayTracingFrameGenerationList");
+        getWidget(mRayTracingReflex, "RayTracingReflexList");
 
         addMenuItems<Rtx::Upscale>(mRayTracingUpscale, sUpscaleLabels);
         mRayTracingUpscale->eventComboChangePosition
@@ -326,6 +344,13 @@ namespace MWGui
         }
         mRayTracingUpscaler->eventComboChangePosition
             += MyGUI::newDelegate(this, &SettingsWindow::onRayTracingUpscalerChanged);
+
+        addMenuItems<bool>(mRayTracingFrameGeneration, sGenerationLabels);
+        mRayTracingFrameGeneration->eventComboChangePosition
+            += MyGUI::newDelegate(this, &SettingsWindow::onRayTracingFrameGenerationChanged);
+        addMenuItems<Rtx::ReflexMode>(mRayTracingReflex, sReflexLabels);
+        mRayTracingReflex->eventComboChangePosition
+            += MyGUI::newDelegate(this, &SettingsWindow::onRayTracingReflexChanged);
 
         mMainWidget->castType<MyGUI::Window>()->eventWindowChangeCoord
             += MyGUI::newDelegate(this, &SettingsWindow::onWindowResize);
@@ -554,6 +579,31 @@ namespace MWGui
             return;
 
         Settings::rtx().mUpscaler.set(chosen);
+        applyAtRestart();
+    }
+
+    void SettingsWindow::onRayTracingFrameGenerationChanged(MyGUI::ComboBox* sender, std::size_t pos)
+    {
+        const std::optional<bool> chosen = Rtx::menuValue(sGenerationMenu, pos);
+        if (!chosen.has_value() || Settings::rtx().mFrameGeneration == *chosen)
+            return;
+
+        Settings::rtx().mFrameGeneration.set(*chosen);
+        applyAtRestart();
+    }
+
+    void SettingsWindow::onRayTracingReflexChanged(MyGUI::ComboBox* sender, std::size_t pos)
+    {
+        const std::optional<Rtx::ReflexMode> chosen = Rtx::menuValue(Rtx::sReflexMenu, pos);
+        if (!chosen.has_value() || Settings::rtx().mReflex.get() == *chosen)
+            return;
+
+        Settings::rtx().mReflex.set(*chosen);
+        applyAtRestart();
+    }
+
+    void SettingsWindow::applyAtRestart()
+    {
         updateUpscaleList();
         apply();
         MWBase::Environment::get().getWindowManager()->interactiveMessageBox(
@@ -800,6 +850,9 @@ namespace MWGui
         mRayTracingUpscaler->setIndexSelected(upscaler != mUpscalers.end()
                 ? static_cast<std::size_t>(std::distance(mUpscalers.begin(), upscaler))
                 : MyGUI::ITEM_NONE);
+        mRayTracingFrameGeneration->setIndexSelected(
+            Rtx::menuIndex(sGenerationMenu, Settings::rtx().mFrameGeneration.get()).value());
+        mRayTracingReflex->setIndexSelected(Rtx::menuIndex(Rtx::sReflexMenu, Settings::rtx().mReflex.get()).value());
         updateUpscaleList();
         updateBounceRaysSlider();
     }
@@ -810,6 +863,11 @@ namespace MWGui
         const bool upscaled = Settings::rtx().mUpscaler.get() != Rtx::UpscalerChoice::Off;
         mRayTracingUpscale->setEnabled(upscaled);
         mRayTracingUpscale->setAlpha(upscaled ? 1.0f : 0.5f);
+
+        // The frames DLSS generates are made of what its upscaler was handed.
+        const bool generates = Settings::rtx().mUpscaler.get() == Rtx::UpscalerChoice::Dlss;
+        mRayTracingFrameGeneration->setEnabled(generates);
+        mRayTracingFrameGeneration->setAlpha(generates ? 1.0f : 0.5f);
     }
 
     void SettingsWindow::updateBounceRaysSlider()

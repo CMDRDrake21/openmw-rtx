@@ -34,6 +34,7 @@
 
 #include "dlssapplication.hpp"
 #include "ngx.hpp"
+#include "ngxresources.hpp"
 
 namespace Rtx
 {
@@ -59,16 +60,6 @@ namespace Rtx
 
         constexpr ImageUse sInputWrite{ VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
-
-        /// The layout NGX is documented to read its inputs in, and the one it leaves its output in (the programming
-        /// guide's 3.4). Every stage and every access: the evaluation records dispatches, clears and copies of its own
-        /// with no barrier ahead of them, so the barriers either side stand for whatever it does, a
-        /// `vkCmdClearColorImage` of the output among it (the validation layers' synchronization check found it on
-        /// 310.9.16).
-        constexpr ImageUse sDlssRead{ VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            VK_ACCESS_2_MEMORY_READ_BIT };
-        constexpr ImageUse sDlssWrite{ VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT };
 
         /// Motion projects the surface at both ends without jitter: a stationary surface has zero motion even as the
         /// trace samples a different subpixel, so the vectors are not marked jittered, which would have NGX subtract a
@@ -117,11 +108,6 @@ namespace Rtx
             return Ngx::Quality::MaxQuality;
         }
 
-        std::string resultText(const Ngx::Result result)
-        {
-            return std::format("NGX result {:#x}", static_cast<std::uint32_t>(result));
-        }
-
         /// What a refusal that a missing or unusable feature library can cause tells the player: the
         /// Ray Reconstruction library, which a player holding only Super Resolution's lacks.
         std::string installHint()
@@ -150,7 +136,8 @@ namespace Rtx
             if (Ngx::succeeded(capabilities.Get(Ngx::sRayReconstructionFeatureInitResult, &started)) && started != 0
                 && Ngx::failed(static_cast<Ngx::Result>(static_cast<std::uint32_t>(started))))
                 return "NVIDIA DLSS could not start on this card: "
-                    + resultText(static_cast<Ngx::Result>(static_cast<std::uint32_t>(started))) + "; " + installHint();
+                    + Dlss::resultText(static_cast<Ngx::Result>(static_cast<std::uint32_t>(started))) + "; "
+                    + installHint();
 
             return "NVIDIA DLSS is not available on this card or driver; " + installHint();
         }
@@ -172,25 +159,6 @@ namespace Rtx
             return description;
         }
 
-        Ngx::Resource viewOf(const Image& image, const bool readWrite)
-        {
-            Ngx::Resource resource{};
-            resource.Content.ImageView.ImageView = image.getView();
-            resource.Content.ImageView.Image = image.getHandle();
-            resource.Content.ImageView.SubresourceRange
-                = VkImageSubresourceRange{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                      .baseMipLevel = 0,
-                      .levelCount = 1,
-                      .baseArrayLayer = 0,
-                      .layerCount = 1 };
-            resource.Content.ImageView.Format = image.getFormat();
-            resource.Content.ImageView.Width = image.getWidth();
-            resource.Content.ImageView.Height = image.getHeight();
-            resource.Type = Ngx::ResourceKind::ImageView;
-            resource.ReadWrite = readWrite;
-            return resource;
-        }
-
         /// NGX opened for one device, and shut down for it with this.
         class Session
         {
@@ -208,7 +176,7 @@ namespace Rtx
                     Ngx::sApiVersion, application.getCommonInfo());
                 if (Ngx::failed(init))
                     throw UpscalerRefused(
-                        "NVIDIA DLSS could not initialize NGX: " + resultText(init) + "; " + installHint());
+                        "NVIDIA DLSS could not initialize NGX: " + Dlss::resultText(init) + "; " + installHint());
             }
 
             ~Session()
@@ -223,32 +191,6 @@ namespace Rtx
         private:
             const Ngx::Api& mApi;
             VkDevice mDevice;
-        };
-
-        /// A parameter map NGX hands out, destroyed with this: `make` is the call that allocates it,
-        /// `GetCapabilityParameters` or `AllocateParameters`.
-        class ParameterMap
-        {
-        public:
-            ParameterMap(const Ngx::Api& api, Ngx::Result (*make)(Ngx::Parameter**), std::string_view what)
-                : mApi(api)
-            {
-                const Ngx::Result made = make(&mMap);
-                if (Ngx::failed(made) || mMap == nullptr)
-                    throw UpscalerRefused(
-                        std::format("NVIDIA DLSS could not make NGX's {}: {}", what, resultText(made)));
-            }
-
-            ~ParameterMap() { mApi.DestroyParameters(mMap); }
-
-            ParameterMap(const ParameterMap&) = delete;
-            ParameterMap& operator=(const ParameterMap&) = delete;
-
-            Ngx::Parameter& get() const { return *mMap; }
-
-        private:
-            const Ngx::Api& mApi;
-            Ngx::Parameter* mMap = nullptr;
         };
 
         /// One Ray Reconstruction feature, created on the device's pool as NGX's Vulkan integration
@@ -274,7 +216,7 @@ namespace Rtx
                     api.ReleaseFeature(mHandle);
                 throw UpscalerRefused(std::format("NVIDIA DLSS could not create its feature at {}x{} to {}x{}: {}; {}",
                     create.mRender.width, create.mRender.height, create.mOutput.width, create.mOutput.height,
-                    resultText(result), installHint()));
+                    Dlss::resultText(result), installHint()));
             }
 
             ~Feature() { mApi.ReleaseFeature(mHandle); }
@@ -333,7 +275,7 @@ namespace Rtx
             unsigned long long held = 0;
             if (const Ngx::Result stated = Ngx::statsBytes(mCapabilities.get(), held); Ngx::failed(stated))
                 throw UpscalerRefused("NVIDIA DLSS's library does not state what its features hold: "
-                    + resultText(stated) + "; " + installHint());
+                    + Dlss::resultText(stated) + "; " + installHint());
 
             // The memory a released feature holds is cached by default for the next creation. A
             // resize is frequent enough that the cache is not worth the memory a card's whole frame
@@ -354,8 +296,8 @@ namespace Rtx
 
         const Ngx::Api& mApi;
         Session mSession;
-        ParameterMap mCapabilities;
-        ParameterMap mParameters;
+        Dlss::ParameterMap mCapabilities;
+        Dlss::ParameterMap mParameters;
         PipelineLayout mGuidesLayout;
         ComputePipeline<NoConstants> mGuides;
         /// The guide pass's constants, written in queue order (`Buffer::updateInline`): one buffer
@@ -444,6 +386,20 @@ namespace Rtx
         guide(toVulkanFormat(RR_GUIDE_FORMAT), "rr-normal-roughness");
     }
 
+    void DlssUpscaler::keepGuides(const std::span<ArenaImage> declared)
+    {
+        assert(declared.size() == sShared && "images the DLSS upscaler did not declare");
+        for (const std::size_t kept : { sDepth, sMotion })
+            declared[kept].mSpan = spanOf(FrameStep::Upscale, FrameStep::Display);
+    }
+
+    std::optional<UpscaleGuides> DlssUpscaler::getGuides() const
+    {
+        if (mTargets == nullptr || mTargets->mShared.size() != sShared)
+            return std::nullopt;
+        return UpscaleGuides{ .mDepth = mTargets->mShared[sDepth], .mMotion = mTargets->mShared[sMotion] };
+    }
+
     std::size_t DlssUpscaler::getSharedCount()
     {
         return sShared;
@@ -463,7 +419,7 @@ namespace Rtx
             = Ngx::optimalSettings(mContext->mCapabilities.get(), output, qualityOf(mode), settings);
         if (Ngx::failed(asked) || settings.mOptimal.width == 0 || settings.mOptimal.height == 0)
             throw DeviceError(std::format("NVIDIA DLSS gave no extent to trace {} at for {}x{}: {}",
-                sUpscaleNames.name(mode), output.width, output.height, resultText(asked)));
+                sUpscaleNames.name(mode), output.width, output.height, Dlss::resultText(asked)));
         return FrameExtents{ .mRenderWidth = settings.mOptimal.width,
             .mRenderHeight = settings.mOptimal.height,
             .mOutputWidth = width,
@@ -506,7 +462,7 @@ namespace Rtx
 
         const Ngx::Result now = Ngx::statsBytes(capabilities, after);
         if (Ngx::failed(was) || Ngx::failed(now))
-            throw DeviceError("NVIDIA DLSS could not say what its feature holds: " + resultText(now));
+            throw DeviceError("NVIDIA DLSS could not say what its feature holds: " + Dlss::resultText(now));
         // At Info, once a mode's feature is made: a player's log then says what the card held for it.
         Log(Debug::Info) << std::format(
             "NVIDIA DLSS Ray Reconstruction's feature, {} at {}x{} to {}x{}: NGX holds {} bytes, {} before it",
@@ -578,7 +534,7 @@ namespace Rtx
         // then too.
         {
             Barriers barriers(commands);
-            targets.mShared[sOutput].addTransition(barriers, targets.mShared.firstUseOf(sOutput), sDlssWrite);
+            targets.mShared[sOutput].addTransition(barriers, targets.mShared.firstUseOf(sOutput), Dlss::sNgxWrite);
             for (const std::size_t guide : sGuides)
                 targets.mShared[guide].addTransition(barriers, targets.mShared.firstUseOf(guide), sInputWrite);
             barriers.flush();
@@ -604,19 +560,19 @@ namespace Rtx
         // evaluation leaves the output in `GENERAL`.
         {
             Barriers barriers(commands);
-            inputs.mColour.mImage.addTransition(barriers, inputs.mColour.mLeftAs, sDlssRead);
+            inputs.mColour.mImage.addTransition(barriers, inputs.mColour.mLeftAs, Dlss::sNgxRead);
             for (const std::size_t guide : sGuides)
-                targets.mShared[guide].addTransition(barriers, sInputWrite, sDlssRead);
+                targets.mShared[guide].addTransition(barriers, sInputWrite, Dlss::sNgxRead);
             barriers.flush();
         }
 
-        Ngx::Resource colour = viewOf(inputs.mColour.mImage, false);
-        Ngx::Resource depth = viewOf(targets.mShared[sDepth], false);
-        Ngx::Resource motion = viewOf(targets.mShared[sMotion], false);
-        Ngx::Resource diffuse = viewOf(targets.mShared[sDiffuseAlbedo], false);
-        Ngx::Resource specular = viewOf(targets.mShared[sSpecularAlbedo], false);
-        Ngx::Resource normals = viewOf(targets.mShared[sNormalRoughness], false);
-        Ngx::Resource output = viewOf(targets.mShared[sOutput], true);
+        Ngx::Resource colour = Dlss::viewOf(inputs.mColour.mImage, false);
+        Ngx::Resource depth = Dlss::viewOf(targets.mShared[sDepth], false);
+        Ngx::Resource motion = Dlss::viewOf(targets.mShared[sMotion], false);
+        Ngx::Resource diffuse = Dlss::viewOf(targets.mShared[sDiffuseAlbedo], false);
+        Ngx::Resource specular = Dlss::viewOf(targets.mShared[sSpecularAlbedo], false);
+        Ngx::Resource normals = Dlss::viewOf(targets.mShared[sNormalRoughness], false);
+        Ngx::Resource output = Dlss::viewOf(targets.mShared[sOutput], true);
 
         // The trace offsets the sample, whereas NGX names the resulting image displacement, which is
         // opposite. `FsrFrame` uses the same conversion for the same ray samples.
@@ -637,19 +593,20 @@ namespace Rtx
         const Ngx::Result result = Ngx::evaluateRayReconstruction(
             mContext->mApi, commands, targets.mFeature.get(), mContext->mParameters.get(), frame);
         if (Ngx::failed(result))
-            throw DeviceError(std::format("NVIDIA DLSS failed to evaluate a frame traced at {}x{}{}: {}",
-                frame.mRender.width, frame.mRender.height, reset ? ", its history reset" : "", resultText(result)));
+            throw DeviceError(
+                std::format("NVIDIA DLSS failed to evaluate a frame traced at {}x{}{}: {}", frame.mRender.width,
+                    frame.mRender.height, reset ? ", its history reset" : "", Dlss::resultText(result)));
 
         // **The colour back where the trace handed it**, which is where a reader of the composite
         // after the frame meets it (`UpscaleInputs::mColour`): one barrier, against a second
         // answer to where the composite stands that every later reader would have to be handed.
         {
             Barriers barriers(commands);
-            inputs.mColour.mImage.addTransition(barriers, sDlssRead, inputs.mColour.mLeftAs);
+            inputs.mColour.mImage.addTransition(barriers, Dlss::sNgxRead, inputs.mColour.mLeftAs);
             barriers.flush();
         }
 
-        return HandedImage{ .mImage = targets.mShared[sOutput], .mLeftAs = sDlssWrite };
+        return HandedImage{ .mImage = targets.mShared[sOutput], .mLeftAs = Dlss::sNgxWrite };
     }
 
     std::string_view DlssUpscaler::describe()

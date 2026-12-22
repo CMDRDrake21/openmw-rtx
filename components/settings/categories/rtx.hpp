@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/rtx/shaders/gbuffer.h>
 #include <components/settings/sanitizerimpl.hpp>
@@ -43,6 +44,15 @@ namespace Settings
         /// Which upscaler does the work, or none, as `Rtx::sUpscalerNames` spells them. Read once where
         /// the renderer is made, because each brings its own histories and pipelines.
         SettingValue<Rtx::UpscalerChoice> mUpscaler{ mIndex, "RTX", "upscaler" };
+
+        /// Whether NVIDIA Reflex paces the frame, as `Rtx::sReflexNames` spells the modes. Read once where the
+        /// renderer is made, because a swapchain is made for it.
+        SettingValue<Rtx::ReflexMode> mReflex{ mIndex, "RTX", "reflex" };
+
+        /// Whether DLSS makes a frame between every two the game draws. Read once where the renderer is made: the
+        /// device is made with the queue such frames are shown through. Asked of DLSS alone, and a card, a driver
+        /// or a missing library that refuses leaves the game's own frames, said once in the log.
+        SettingValue<bool> mFrameGeneration{ mIndex, "RTX", "frame generation" };
 
         /// Whether the eye's surface traces bounces, or the record's ambient stands on it:
         /// `Rtx::SamplingSwitches::mIndirect`, handed to the renderer where it is made and again when

@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <components/rtx/common/cardaddress.hpp>
@@ -14,6 +15,7 @@
 #include <components/rtx/frame/frameextents.hpp>
 #include <components/rtx/frame/frameoptions.hpp>
 #include <components/rtx/frame/framepast.hpp>
+#include <components/rtx/frame/generationcamera.hpp>
 #include <components/rtx/frame/lampchanges.hpp>
 #include <components/rtx/frame/reconstruction.hpp>
 #include <components/rtx/frame/renderprofile.hpp>
@@ -62,6 +64,7 @@ namespace Rtx::Testing
 
 namespace Rtx
 {
+    class FrameGenerator;
     class Presenter;
     class Surface;
 
@@ -177,6 +180,9 @@ namespace Rtx
         /// last, once nothing can be reading.
         void drain();
 
+        /// Has no more frames generated for the run, and says why.
+        void stopGenerating(std::string_view why);
+
         /// Whether a frame is upscaled, which is the mode alone: the upscaler's pipelines are built
         /// with the renderer whatever the mode, and `createTargets` makes its images where a mode
         /// upscales and lets them go where it does not.
@@ -201,6 +207,28 @@ namespace Rtx
         /// menu, which offers DLSS by what its attempt came to. Its pipelines are made whatever the mode,
         /// so the mode and not this says whether a frame is upscaled.
         Upscaler mUpscaler;
+
+        /// What makes the frames between the game's own, or nothing where the run asked for none or something refused.
+        /// After the upscaler, whose NGX session it stands on and whose guides it reads.
+        std::unique_ptr<FrameGenerator> mGenerator;
+
+        /// What the frame last traced is evaluated with, spent by the present that shows it: nothing where the present
+        /// shows no new frame of the world, or one the world stood paused for.
+        struct ToGenerate
+        {
+            GenerationCamera mCamera;
+
+            /// `mTraces` as it was traced.
+            std::uint64_t mTrace = 0;
+
+            /// Whether its motion says nothing: a cut, a new world, a resize.
+            bool mPastLost = false;
+        };
+        std::optional<ToGenerate> mToGenerate;
+
+        /// The frames of the world traced, and the last of them the generator was handed.
+        std::uint64_t mTraces = 0;
+        std::uint64_t mGeneratedTrace = 0;
 
         /// `getUpscalers`' answer, a prefix of `sUpscalerMenu`: DLSS where it runs or was not tried and
         /// every fact for it holds (`offersDlss`).

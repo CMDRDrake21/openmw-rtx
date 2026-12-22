@@ -23,12 +23,15 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/worldposition.hpp>
 #include <components/platform/memory.hpp>
+#include <components/rtx/common/error.hpp>
 #include <components/rtx/common/jobprogress.hpp>
 #include <components/rtx/frame/exposurerule.hpp>
 #include <components/rtx/frame/frameoptions.hpp>
 #include <components/rtx/frame/framepast.hpp>
 #include <components/rtx/frame/framesampling.hpp>
+#include <components/rtx/frame/generationcamera.hpp>
 #include <components/rtx/frame/reconstruction.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/renderprofile.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/rtx/renderer/channel.hpp>
@@ -68,6 +71,7 @@
 #include <components/rtxvulkan/frame/gbuffer.hpp>
 #include <components/rtxvulkan/present/presenter.hpp>
 #include <components/rtxvulkan/present/surface.hpp>
+#include <components/rtxvulkan/present/swapchain.hpp>
 #include <components/rtxvulkan/scene/devicescene.hpp>
 #include <components/rtxvulkan/scene/placing.hpp>
 #include <components/rtxvulkan/texture/texture.hpp>
@@ -75,6 +79,8 @@
 #include <components/rtxvulkan/trace/tracerecording.hpp>
 #include <components/rtxvulkan/trace/tracesubject.hpp>
 #include <components/rtxvulkan/upscale/dlssapplication.hpp>
+#include <components/rtxvulkan/upscale/framegenerator.hpp>
+#include <components/rtxvulkan/upscale/ngx.hpp>
 #include <components/rtxvulkan/upscale/upscaler.hpp>
 
 #include "memorypricing.hpp"
@@ -138,6 +144,40 @@ namespace Rtx
             return DlssLibrary::foldersIn(host.mUserLocalData, host.mGame);
         }
 
+        /// Whether the run asks for frames between its own, which only a window shows and DLSS makes.
+        bool generates(const RendererOptions& options)
+        {
+            return options.mRun.mProfile.mFrameGeneration && options.mWindow != nullptr
+                && options.mRun.mProfile.mUpscaler == UpscalerChoice::Dlss;
+        }
+
+        /// What makes those frames, or null with why in the log: **nothing about it is worth refusing the game for**.
+        std::unique_ptr<FrameGenerator> generatorFor(const Device& device, const RendererOptions& options)
+        {
+            if (!options.mRun.mProfile.mFrameGeneration || options.mWindow == nullptr)
+                return nullptr;
+
+            const auto refuse = [](const std::string_view why) {
+                Log(Debug::Warning) << "Frame generation is off, the game shows its own frames: " << why;
+                return nullptr;
+            };
+            if (!generates(options))
+                return refuse("it needs [RTX] upscaler = dlss");
+            if (!device.presentsApart())
+                return refuse("the card has no queue to show frames through beside the one it draws on");
+            const Dlss::Ngx::Api* const api = Dlss::Ngx::api();
+            if (api == nullptr)
+                return refuse("the driver has no NGX core");
+            try
+            {
+                return std::make_unique<FrameGenerator>(device, *api);
+            }
+            catch (const UpscalerRefused& refused)
+            {
+                return refuse(refused.what());
+            }
+        }
+
         /// What NGX is told of the application, where the run uses DLSS: a profile that does not
         /// makes none, and no folder is made for it.
         std::optional<Dlss::Application> dlssApplicationFor(const RendererOptions& options)
@@ -145,7 +185,8 @@ namespace Rtx
             if (options.mRun.mProfile.mUpscaler != UpscalerChoice::Dlss)
                 return std::nullopt;
 
-            return std::optional<Dlss::Application>(std::in_place, dlssFoldersOf(options.mHostFolders));
+            return std::optional<Dlss::Application>(
+                std::in_place, dlssFoldersOf(options.mHostFolders), generates(options));
         }
 
         /// What NGX asks of a device for DLSS, where the run may use DLSS.
@@ -184,11 +225,14 @@ namespace Rtx
                   .mCounters = options.mRun.mZoneCounters,
                   .mMarkers = options.mRun.mValidation.mMarkers,
                   .mCheckpoints = options.mRun.mValidation.mCheckpoints,
+                  .mLowLatency = options.mRun.mProfile.mReflex != ReflexMode::Off && options.mWindow != nullptr,
+                  .mPresentsApart = generates(options) ? presentsTo(mSurface.get()) : PhysicalDevice::PresentQuery{},
                   .mAskedExtensions = dlssExtensionsFor(mDlss) })
         , mUpscaler(mDevice, options.mRun.mProfile.mUpscaler,
               DlssUpscaler::availabilityOn(
                   mDevice.getPhysicalDevice().getDriver(), dlssFoldersOf(options.mHostFolders)),
               mDlss.has_value() ? &*mDlss : nullptr)
+        , mGenerator(generatorFor(mDevice, options))
         , mUpscalers(offeredUpscalers(offersDlss(mUpscaler.getDlss())))
         , mCounting(measured(options))
         , mProfile(options.mRun.mProfile)
@@ -225,7 +269,10 @@ namespace Rtx
 
         if (options.mWindow != nullptr)
             mPresenter
-                = std::make_unique<Presenter>(mDevice, std::move(mSurface), options.mWindow, options.mVerticalSync);
+                = std::make_unique<Presenter>(mDevice, std::move(mSurface), options.mWindow, options.mVerticalSync,
+                    mProfile.mReflex, mGenerator != nullptr ? PresentsFrom::Pacer : PresentsFrom::Caller);
+        if (mGenerator != nullptr)
+            mUpscaler.keepGuides();
 
         createTargets(options.mWidth, options.mHeight);
     }
@@ -307,9 +354,14 @@ namespace Rtx
         // second.
         const bool shownMoves = mTarget.isOpen() && moves.mOutputExtent;
         const bool picturesMove = mPictures.isBuilt() && !mPictures.isAt(mPictureRoom);
-        if (mFrame.releases(moves) || shownMoves || picturesMove)
+        const bool generates = mGenerator != nullptr && upscales(mProfile.mUpscale);
+        const bool generatorMoves
+            = mGenerator != nullptr && mGenerator->isBuilt() && !(generates && mGenerator->isAt(render, output));
+        if (mFrame.releases(moves) || shownMoves || picturesMove || generatorMoves)
         {
             drain();
+            if (generatorMoves)
+                mGenerator->release();
             mFrame.release(moves, mUpscaler);
             if (shownMoves)
             {
@@ -329,11 +381,36 @@ namespace Rtx
 
         mTarget.resize(mDevice, width, height);
 
+        // The guides of the last frame went with the arena that held them.
+        mToGenerate.reset();
+        if (generates)
+        {
+            try
+            {
+                mGenerator->prepare(render, output);
+                mDevice.getBudget().holdOutside(mUpscaler.getHeldOutside() + mGenerator->getHeldOutside());
+            }
+            catch (const UpscalerRefused& refused)
+            {
+                stopGenerating(refused.what());
+            }
+        }
+
         // Over the output extent: the upscaler's output where one runs, the trace itself where none does.
         mDisplay.resize(width, height);
 
         if (mPictureRoom.width > 0)
             mPictures.resize(mPictureRoom);
+    }
+
+    void VulkanRenderer::stopGenerating(const std::string_view why)
+    {
+        Log(Debug::Warning) << "Frame generation is off, the game shows its own frames: " << why;
+        mToGenerate.reset();
+        // Let go with nothing of it on the queue: the frames after this one never name it.
+        drain();
+        mGenerator.reset();
+        mDevice.getBudget().holdOutside(mUpscaler.getHeldOutside());
     }
 
     void VulkanRenderer::reserveFrame(
@@ -355,9 +432,14 @@ namespace Rtx
         // measured at, or the most any was where this one never stood (`Upscaler::bytesAt`): DLSS's feature is
         // hundreds of megabytes the driver takes outside the allocator. Made after the exact reserve alone, a larger
         // mode on a full card was refused by the driver, where FSR's targets, the allocator's, found the room made.
-        memory.holdOutside(mUpscaler.getHeldOutside());
+        const VkDeviceSize generated
+            = mGenerator != nullptr && upscales(mProfile.mUpscale) ? mGenerator->bytesAt(render, output) : 0;
+        const auto outside
+            = [&] { return mUpscaler.getHeldOutside() + (mGenerator != nullptr ? mGenerator->getHeldOutside() : 0); };
+        memory.holdOutside(outside());
         if (upscales(mProfile.mUpscale) && !mUpscaler.isAt(render, output))
-            if (const VkDeviceSize ahead = frameAt(mDevice, width, height, mPictureRoom, mProfile, mUpscaler, declared);
+            if (const VkDeviceSize ahead
+                = frameAt(mDevice, width, height, mPictureRoom, mProfile, mUpscaler, declared) + generated;
                 ahead > reserved)
                 reserve(ahead);
 
@@ -371,7 +453,7 @@ namespace Rtx
                 const FrameExtents its = mUpscaler.extentsFor(width, height, mode);
                 mUpscaler.measure(mode, VkExtent2D{ its.mRenderWidth, its.mRenderHeight }, output);
             }
-        memory.holdOutside(mUpscaler.getHeldOutside());
+        memory.holdOutside(outside());
 
         // **Room for the running mode's targets, not for the most any mode would take**: native's are about
         // twice the quality mode's, room an 8 GB card's textures stood smaller for at a 4K output. A run
@@ -389,7 +471,7 @@ namespace Rtx
             most = std::max(most, frameAt(mDevice, width, height, mPictureRoom, itsProfile, mUpscaler, itsDeclared));
         }
 
-        reserve(most);
+        reserve(most + generated);
     }
 
     CardAddress VulkanRenderer::getCardAddress() const
@@ -815,8 +897,36 @@ namespace Rtx
         if (!mTarget.isShownCurrent())
             mGui.prepare({}, {});
 
-        mGui.present(*mPresenter, mTarget.getPicture(), mTarget.getShown());
+        const Image& picture = mTarget.getPicture();
+        const Image& shown = mTarget.getShown();
+        const std::optional<ToGenerate> toGenerate = std::exchange(mToGenerate, std::nullopt);
+        const std::optional<UpscaleGuides> guides = mUpscaler.getGuides();
+        if (mGenerator == nullptr || !toGenerate.has_value() || !guides.has_value())
+        {
+            mGui.present(*mPresenter, picture, shown);
+            mTarget.spendShown();
+            return;
+        }
+
+        // **Evaluated even where nothing is shown of it**, at a cut and after a frame the generator never saw: the
+        // frame starts the history the next is generated against, and what comes of it is a copy.
+        const bool reset = toGenerate->mPastLost || toGenerate->mTrace != mGeneratedTrace + 1;
+        bool refused = false;
+        const bool presented = mGui.presentBehind(*mPresenter, picture, shown,
+            reset ? nullptr : &mGenerator->getGenerated(), [&](const VkCommandBuffer commands) {
+                refused = !mGenerator->record(commands,
+                    FrameGenerator::Inputs{ .mShown = shown,
+                        .mPicture = picture,
+                        .mGuides = *guides,
+                        .mCamera = toGenerate->mCamera,
+                        .mReset = reset });
+                return !refused;
+            });
+        if (presented)
+            mGeneratedTrace = toGenerate->mTrace;
         mTarget.spendShown();
+        if (refused)
+            stopGenerating("NVIDIA DLSS refused to generate");
     }
 
     void VulkanRenderer::awaitPresented()
@@ -866,6 +976,8 @@ namespace Rtx
 
     FrameTraced VulkanRenderer::renderFrame(const FrameRequest& request)
     {
+        if (mPresenter != nullptr)
+            mPresenter->markDrawing();
         FrameDescribed described = mDescriber.describe(request, mScenes.at(SceneSlot::world()).getOrigin());
         traceFrame(described.mTraced.mConstants, request.mOptions, described.mOptions);
         described.mTraced.mShown = mDescriber.showsTaken();
@@ -1086,6 +1198,21 @@ namespace Rtx
         uploads.order();
         written.defer();
         mRing.submit(frame, std::move(trace));
+
+        ++mTraces;
+        mToGenerate.reset();
+        if (mGenerator != nullptr && mGenerator->isBuilt() && reconstruction.upscaled() && !options.mPaused)
+        {
+            const Misc::WorldPosition eye = world.getOrigin().inWorld(camera.mOrigin);
+            mToGenerate = ToGenerate{
+                .mCamera = generationCameraOf(sampled.mEyes.mWorld.mBasis,
+                    osg::Vec3f(static_cast<float>(eye.x()), static_cast<float>(eye.y()), static_cast<float>(eye.z())),
+                    before.has_value() ? &before->mBlock.mEyes.mWorld.mBasis : nullptr,
+                    before.has_value() ? before->mEyeMotion : osg::Vec3f()),
+                .mTrace = mTraces,
+                .mPastLost = past.mReprojectionLost,
+            };
+        }
 
         mDescriber.traced(camera, sampled, world.getOrigin());
     }

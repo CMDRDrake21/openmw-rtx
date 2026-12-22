@@ -461,7 +461,9 @@ target_sources(
         pipeline/pipelinelayout.cpp
         pipeline/shadercode.cpp
         pipeline/tracepipeline.cpp
+        present/latency.cpp
         present/presentfence.cpp
+        present/presentpacer.cpp
         present/presenter.cpp
         present/presenttarget.cpp
         present/surface.cpp
@@ -596,7 +598,11 @@ target_sources(
                 pipeline/pipelinelayout.hpp
                 pipeline/shadercode.hpp
                 pipeline/tracepipeline.hpp
+                present/generationpacing.hpp
+                present/latency.hpp
+                present/latencymarks.hpp
                 present/presentfence.hpp
+                present/presentpacer.hpp
                 present/presenter.hpp
                 present/presentids.hpp
                 present/presenttarget.hpp
@@ -723,14 +729,20 @@ target_sources(
     openmw-rtx-vulkan
     PRIVATE
         upscale/dlssapplication.cpp
+        upscale/framegenerator.cpp
         upscale/ngx.cpp
+        upscale/ngxgeneration.cpp
+        upscale/ngxresources.cpp
         upscale/dlssupscaler.cpp
     PUBLIC
         FILE_SET HEADERS
             BASE_DIRS
                 "${PROJECT_SOURCE_DIR}"
             FILES
+                upscale/framegenerator.hpp
                 upscale/ngx.hpp
+                upscale/ngxgeneration.hpp
+                upscale/ngxresources.hpp
                 upscale/ngxlibrary.hpp
 )
 if(WIN32)

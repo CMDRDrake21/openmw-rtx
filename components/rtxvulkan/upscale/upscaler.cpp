@@ -1,6 +1,9 @@
 #include "upscaler.hpp"
 
+#include <cassert>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -84,8 +87,23 @@ namespace Rtx
 
     void Upscaler::declareShared(const VkExtent2D render, const VkExtent2D output, std::vector<ArenaImage>& into) const
     {
+        const std::size_t before = into.size();
         std::visit([&](const auto& backend) { std::decay_t<decltype(backend)>::declareShared(render, output, into); },
             mBackend);
+        if (mKeepsGuides)
+            DlssUpscaler::keepGuides(std::span(into).subspan(before));
+    }
+
+    void Upscaler::keepGuides()
+    {
+        assert(std::holds_alternative<DlssUpscaler>(mBackend) && "guides kept of an upscaler that makes none");
+        mKeepsGuides = true;
+    }
+
+    std::optional<UpscaleGuides> Upscaler::getGuides() const
+    {
+        const DlssUpscaler* const dlss = std::get_if<DlssUpscaler>(&mBackend);
+        return mKeepsGuides && dlss != nullptr ? dlss->getGuides() : std::nullopt;
     }
 
     std::size_t Upscaler::getSharedCount() const

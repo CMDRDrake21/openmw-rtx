@@ -11,6 +11,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/detournavigator/collisionshapetype.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/vfs/pathutil.hpp>
 
@@ -46,6 +47,7 @@ namespace Settings
         NormalizedPath,
         Upscale,
         Upscaler,
+        Reflex,
     };
 
     template <class T>
@@ -193,6 +195,12 @@ namespace Settings
         return SettingValueType::Upscaler;
     }
 
+    template <>
+    inline constexpr SettingValueType getSettingValueType<Rtx::ReflexMode>()
+    {
+        return SettingValueType::Reflex;
+    }
+
     inline constexpr std::string_view getSettingValueTypeName(SettingValueType type)
     {
         switch (type)
@@ -243,6 +251,8 @@ namespace Settings
                 return "upscale mode";
             case SettingValueType::Upscaler:
                 return "upscaler";
+            case SettingValueType::Reflex:
+                return "reflex mode";
         }
         return "unsupported";
     }

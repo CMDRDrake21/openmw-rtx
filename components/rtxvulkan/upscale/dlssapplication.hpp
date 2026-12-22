@@ -22,7 +22,8 @@ namespace Rtx::Dlss
     class Application
     {
     public:
-        explicit Application(const DlssLibrary::Folders& folders);
+        /// @param generates whether the run asks for frame generation, whose extensions are then asked for as well.
+        explicit Application(const DlssLibrary::Folders& folders, bool generates = false);
 
         Application(const Application&) = delete;
         Application& operator=(const Application&) = delete;
@@ -50,7 +51,12 @@ namespace Rtx::Dlss
             VkInstance instance, VkPhysicalDevice physicalDevice, const DriverProfile& driver) const;
 
     private:
-        Ngx::FeatureDiscoveryInfo discovery() const;
+        Ngx::FeatureDiscoveryInfo discovery(Ngx::Feature feature) const;
+
+        /// The features the run makes, each with needs of its own.
+        std::vector<Ngx::Feature> askedFeatures() const;
+
+        const bool mGenerates;
 
         std::wstring mSearchPath;
         std::array<const wchar_t*, 1> mSearchPaths{};

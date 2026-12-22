@@ -48,6 +48,33 @@ namespace
         EXPECT_FALSE(DlssLibrary::installedIn({}));
     }
 
+    /// **Frame generation's library is one of its own**: the file its download names, of the same release, found in
+    /// either folder, and neither it nor Ray Reconstruction's stands for the other.
+    TEST(DlssLibraryTest, frameGenerationsLibraryIsFoundApartFromTheOther)
+    {
+        const std::filesystem::path root = TestingOpenMW::currentTestDirPath();
+        const std::filesystem::path generates = root / "generates";
+        const std::filesystem::path denoises = root / "denoises";
+        const DlssLibrary::Download download = DlssLibrary::generationDownload();
+        std::filesystem::create_directories(generates);
+        std::filesystem::create_directories(denoises);
+        std::ofstream(generates / download.mFileName) << "library";
+        std::ofstream(denoises / DlssLibrary::download().mFileName) << "library";
+
+        EXPECT_TRUE(DlssLibrary::isGenerationLibrary(download.mFileName));
+        EXPECT_FALSE(DlssLibrary::isGenerationLibrary(DlssLibrary::download().mFileName));
+        EXPECT_FALSE(DlssLibrary::isFeatureLibrary(download.mFileName));
+        EXPECT_NE(download.mFileName.find("dlssg"), std::string_view::npos);
+        EXPECT_NE(download.mUrl.find(DlssLibrary::sVersion), std::string_view::npos);
+        EXPECT_TRUE(download.mUrl.ends_with(download.mFileName));
+        EXPECT_EQ(download.mSha256.size(), 64u);
+
+        EXPECT_TRUE(DlssLibrary::generationInstalledIn({ .mRuntime = generates, .mGame = {} }));
+        EXPECT_TRUE(DlssLibrary::generationInstalledIn({ .mRuntime = denoises, .mGame = generates }));
+        EXPECT_FALSE(DlssLibrary::generationInstalledIn({ .mRuntime = denoises, .mGame = root / "missing" }));
+        EXPECT_FALSE(DlssLibrary::installedIn({ .mRuntime = generates, .mGame = {} }));
+    }
+
     /// **The runtime folder is `dlss` in the user's local data**, and none where the configuration
     /// names no local data; the game's folder is handed through as it stands.
     TEST(DlssLibraryTest, theRuntimeFolderIsDlssInTheUsersLocalData)

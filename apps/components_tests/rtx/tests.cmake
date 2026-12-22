@@ -41,6 +41,7 @@ target_sources(
         rtx/frame/camera.cpp
         rtx/frame/framepast.cpp
         rtx/frame/framesampling.cpp
+        rtx/frame/generationcamera.cpp
         rtx/frame/historylength.cpp
         rtx/frame/lampchanges.cpp
         rtx/frame/reconstruction.cpp
@@ -194,6 +195,7 @@ target_sources(
         rtxvulkan/device/pipelinecacheblob.cpp
         rtxvulkan/device/pipelinecode.cpp
         rtxvulkan/device/pipelinetally.cpp
+        rtxvulkan/device/presentqueue.cpp
         rtxvulkan/device/requirements.cpp
         rtxvulkan/device/result.cpp
         rtxvulkan/device/stagingfit.cpp
@@ -203,6 +205,8 @@ target_sources(
         rtxvulkan/frametracer.cpp
         rtxvulkan/pipeline/dispatch.cpp
         rtxvulkan/pipeline/passbindings.cpp
+        rtxvulkan/present/generationpacing.cpp
+        rtxvulkan/present/latencymarks.cpp
         rtxvulkan/present/presentids.cpp
         rtxvulkan/present/swapchain.cpp
         rtxvulkan/scene/backlog.cpp
@@ -223,6 +227,7 @@ target_sources(
         rtxvulkan/spirv/spirvpin.cpp
         rtxvulkan/trace/tracetuple.cpp
         rtxvulkan/upscale/dlssapplication.cpp
+        rtxvulkan/upscale/ngxgeneration.cpp
         rtxvulkan/upscale/featurebytes.cpp
         rtxvulkan/upscale/fsrframe.cpp
         rtxvulkan/upscale/upscaler.cpp
@@ -277,6 +282,7 @@ set(RTX_TEST_SUPPORT_HEADERS
     rtx/support/testplatform.hpp
     rtx/support/testtexture.hpp
     rtx/support/wavemoments.hpp
+    rtxvulkan/support/keptparameters.hpp
     rtxvulkan/support/testinstance.hpp
 )
 target_sources(components-tests PRIVATE ${RTX_TEST_SUPPORT} PRIVATE FILE_SET HEADERS FILES ${RTX_TEST_SUPPORT_HEADERS})
@@ -407,6 +413,7 @@ target_sources(
         rtxvulkan/trace/visibility/surfaces.cpp
         rtxvulkan/trace/visibility/trail.cpp
         rtxvulkan/trace/visibility/upscale.cpp
+        rtxvulkan/upscale/framegenerator.cpp
         rtxvulkan/upscale/rayreconstruction.cpp
         rtxvulkan/upscale/rrguides.cpp
         rtxvulkan/trace/visibility/water.cpp

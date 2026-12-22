@@ -12,6 +12,8 @@
 #include <components/files/configurationmanager.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/conversion.hpp>
+#include <components/rtx/frame/reflex.hpp>
+#include <components/rtx/frame/upscale.hpp>
 
 #include "migration.hpp"
 #include "parser.hpp"
@@ -472,6 +474,11 @@ namespace Settings
         setString(setting, category, std::string(Rtx::sUpscalerNames.name(value)));
     }
 
+    void Manager::set(std::string_view setting, std::string_view category, Rtx::ReflexMode value)
+    {
+        setString(setting, category, std::string(Rtx::sReflexNames.name(value)));
+    }
+
     void Manager::recordInit(std::string_view setting, std::string_view category)
     {
         sInitialized.emplace(category, setting);
@@ -505,6 +512,18 @@ namespace Settings
                             << Rtx::sUpscalerNames.list() << "), so " << Rtx::sUpscalerNames.name(Rtx::sUpscalerUnread)
                             << " is used";
         return Rtx::sUpscalerUnread;
+    }
+
+    Rtx::ReflexMode readReflexMode(std::string_view setting, std::string_view category)
+    {
+        const std::string& held = Manager::getString(setting, category);
+        if (const std::optional<Rtx::ReflexMode> mode = Rtx::sReflexNames.named(held))
+            return *mode;
+
+        Log(Debug::Warning) << "[" << category << "] " << setting << " = \"" << held << "\" is not a Reflex mode ("
+                            << Rtx::sReflexNames.list() << "), so " << Rtx::sReflexNames.name(Rtx::sReflexUnread)
+                            << " is used";
+        return Rtx::sReflexUnread;
     }
 
     NavMeshRenderMode parseNavMeshRenderMode(std::string_view value)

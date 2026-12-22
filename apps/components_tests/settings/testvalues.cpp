@@ -5,6 +5,7 @@
 
 #include <components/misc/strings/conversion.hpp>
 #include <components/rtx/common/error.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/frame/upscale.hpp>
 #include <components/settings/parser.hpp>
 #include <components/settings/values.hpp>
@@ -74,6 +75,39 @@ namespace Settings
             Manager::mUserSettings[std::make_pair("Fog", "sky rtt resolution")] = "512 nan";
             Index index;
             EXPECT_THROW([&] { Values values(index); }(), std::runtime_error);
+        }
+
+        /// **Reflex is read by its spelling list and generated frames as a switch, both off as shipped**, and a mode
+        /// the list does not hold is off.
+        TEST_F(SettingsValuesTest, reflexIsReadByItsSpellingAndAnUnknownOneIsOff)
+        {
+            {
+                Index index;
+                Values values(index);
+                EXPECT_EQ(values.mRTX.mReflex.get(), Rtx::ReflexMode::Off);
+                EXPECT_FALSE(values.mRTX.mFrameGeneration);
+            }
+            for (const auto& [mode, spelling] : Rtx::sReflexNames.mNames)
+            {
+                Manager::mUserSettings[std::make_pair("RTX", "reflex")] = std::string(spelling);
+                Index index;
+                Values values(index);
+                EXPECT_EQ(values.mRTX.mReflex.get(), mode) << spelling;
+            }
+            for (const char* const unread : { "On", "ultra", "" })
+            {
+                Manager::mUserSettings[std::make_pair("RTX", "reflex")] = unread;
+                Index index;
+                Values values(index);
+                EXPECT_EQ(values.mRTX.mReflex.get(), Rtx::ReflexMode::Off) << unread;
+            }
+
+            Index index;
+            Values values(index);
+            values.mRTX.mReflex.set(Rtx::ReflexMode::Boost);
+            EXPECT_EQ(Manager::mUserSettings.at({ "RTX", "reflex" }), "boost");
+            values.mRTX.mFrameGeneration.set(true);
+            EXPECT_EQ(Manager::mUserSettings.at({ "RTX", "frame generation" }), "true");
         }
 
         /// **An upscale mode and an upscaler are read by their spelling lists at load**, as the

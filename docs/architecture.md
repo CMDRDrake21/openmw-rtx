@@ -776,6 +776,10 @@ order. The folders keep the core's rule, in this order, with `VulkanRenderer` an
 - **Buffer markers in every build, NVIDIA's checkpoints on request** (`OPENMW_RTX_BREADCRUMBS`).
 - **An owner of device objects buries them in one order, its destructor's**, and its move assignment is the destructor
   and then the move constructor (`takeOver`). Refused: a defaulted assignment, which ends members in the reverse order.
+- **A generated frame is shown off a thread of its own, through a queue the frame's work never stands on**
+  (`PresentPacer`, `presentQueueAmong`), half a step ahead of the real one. Refused: the frame's own queue, where the
+  real frame's present would wait behind the next frame's whole trace; NVIDIA's Streamline, which a GPL program may not
+  ship. `FrameGenerator` drives the NGX the upscaler opened, and `Latency` the driver's own low latency extension.
 - **`FrameRing` keeps two frames in flight.** The swapchain is made again once the drawable settles, and present fences
   are taken in either spelling of the extension, never both, as DXVK takes them.
 

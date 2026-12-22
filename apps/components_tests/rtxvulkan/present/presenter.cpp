@@ -15,6 +15,7 @@
 #include <apps/components_tests/rtx/support/death.hpp>
 #include <apps/components_tests/rtxvulkan/support/device/harness.hpp>
 #include <components/platform/process.hpp>
+#include <components/rtx/frame/reflex.hpp>
 #include <components/rtx/renderer/verticalsync.hpp>
 #include <components/rtxvulkan/device/commands.hpp>
 #include <components/rtxvulkan/device/device.hpp>
@@ -27,6 +28,7 @@
 #include <components/rtxvulkan/present/presenter.hpp>
 #include <components/rtxvulkan/present/presenttarget.hpp>
 #include <components/rtxvulkan/present/surface.hpp>
+#include <components/rtxvulkan/present/swapchain.hpp>
 
 namespace Rtx
 {
@@ -283,6 +285,57 @@ namespace Rtx
                     });
             }
             presenter.awaitLatency();
+        }
+
+        /// **A frame generated ahead of the real one goes out with it, off a thread of its own, and nothing of either
+        /// is used past its time**, which validation holds: pairs, frames with none generated, frames whose generator
+        /// refused and pairs again, under each present mode; a rebuild, a surface lost and the presenter's end each
+        /// come with pairs on their way. Nothing stands in a queue, so the frames in flight are bounded and the loop
+        /// ends.
+        TEST_F(RtxPresenterTest, aGeneratedFrameGoesOutAheadOfTheRealOne)
+        {
+            const VkExtent2D extent{ 64, 32 };
+            const Device& device = *mPresenting->mDevice;
+            PresentTarget target;
+            target.resize(device, extent.width, extent.height);
+            PresentTarget made;
+            made.resize(device, extent.width, extent.height);
+            const Image& shown = target.getShown();
+            const Image& generated = made.getShown();
+
+            Presenter presenter(device, std::move(mPresenting->mSurface), mVideo.mWindow, VerticalSync::Off,
+                ReflexMode::On, PresentsFrom::Pacer);
+            std::int32_t evaluated = 0;
+            const auto show = [&](const bool generates, const bool refused) {
+                presenter.awaitLatency();
+                presenter.markDrawing();
+                return presenter.presentBehind(
+                    generates ? &generated : nullptr, shown, Use::sBlitRead, [&](const VkCommandBuffer commands) {
+                        shown.transition(commands, PresentTarget::sResting, Use::sBlitRead);
+                        generated.transition(commands, Use::sUndefined, Use::sBlitRead);
+                        ++evaluated;
+                        return !refused;
+                    });
+            };
+            const auto stretch = [&] {
+                std::int32_t taken = 0;
+                for (std::int32_t frame = 0; frame < 24; ++frame)
+                    taken += show(frame % 5 != 0, frame % 7 == 3) ? 1 : 0;
+                return taken;
+            };
+
+            EXPECT_EQ(stretch(), evaluated) << "a frame presented was evaluated, and no other";
+            if (presenter.wantsResize(extent))
+                presenter.rebuild(extent);
+            presenter.setVerticalSync(VerticalSync::On, [] {});
+            std::ignore = stretch();
+
+            presenter.surfaceLost();
+            EXPECT_FALSE(show(true, false)) << "a pair took images from a lost surface";
+            EXPECT_TRUE(presenter.wantsResize(extent));
+            presenter.rebuild(extent);
+            std::ignore = stretch();
+            std::ignore = presenter.present(shown, PresentTarget::sResting, [](VkCommandBuffer) {});
         }
     }
 }
