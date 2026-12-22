@@ -437,18 +437,107 @@ foreach(plugin IN LISTS USED_OSG_PLUGINS)
     )
 endforeach()
 
-# LuaJIT, the Lua every build runs scripts on: its header and its archive, as the port installs no CMake files
-# and pkg-config's on Linux alone. `lua51` is its archive's name on Windows.
-openmw_import_archive(
+# LuaJIT, the Lua every build runs scripts on, built here from the version the set holds with `luajit/plainudata.patch`:
+# its collector stops the scripts for as long as it takes to walk every userdata made since its last cycle, a tenth of
+# a second and more under a large mod list, and the patch takes the ones without a finalizer out of that walk a few at
+# a time. By LuaJIT's own makefile on Linux and its own script for MSVC on Windows, as it has no CMake project.
+file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/luajit/plainudata.patch" luajit_patch_digest)
+find_package(Git REQUIRED)
+FetchContent_Declare(
+    luajit
+    URL
+        https://github.com/LuaJIT/LuaJIT/archive/2a8e017ef1ece6a95b983ffca073d30609dce7c4.tar.gz
+    URL_HASH
+        SHA512=03a95a4be7676a4bd1cef4e22ef73162263eb7b34d8e8ae4622acefd4a64c6a79775de53ca191f0971db8c56a75017634574c35f8b78d8e3a3fa8124779bde6c
+    SOURCE_DIR fetched/luajit
+    SOURCE_SUBDIR not-a-project
+    # Git's search for a repository ends below the tree's own, inside which it would apply nothing and say nothing.
+    # The patch's digest is there so an edit to it extracts LuaJIT afresh, as Crashpad's is.
+    PATCH_COMMAND
+        ${CMAKE_COMMAND} -E env OPENMW_PATCH_DIGEST=${luajit_patch_digest} GIT_CEILING_DIRECTORIES=<SOURCE_DIR>/..
+        ${GIT_EXECUTABLE} apply --ignore-whitespace "${CMAKE_CURRENT_LIST_DIR}/luajit/plainudata.patch"
+)
+FetchContent_MakeAvailable(luajit)
+set(luajit_folder "${luajit_SOURCE_DIR}/src")
+file(STRINGS "${luajit_folder}/luajit_rolling.h" luajit_patched REGEX LUAJIT_HAS_GCINFO)
+if(NOT luajit_patched)
+    message(FATAL_ERROR "LuaJIT in ${luajit_SOURCE_DIR} does not carry cmake/luajit/plainudata.patch")
+endif()
+if(MSVC)
+    set(luajit_archive "${luajit_folder}/lua51.lib")
+    # `CL`'s options come ahead of the script's own; the script ends in success whatever failed, so the archive is
+    # deleted first and asked for after.
+    set(luajit_build
+        ${CMAKE_COMMAND}
+        -E
+        env
+        "CL=${openmw_codegen_msvc}"
+        cmd
+        /c
+        ".\\msvcbuild.bat"
+        static
+    )
+else()
+    set(luajit_archive "${luajit_folder}/libluajit.a")
+    separate_arguments(
+        luajit_flags
+        UNIX_COMMAND
+        "${openmw_toolchain_linux} ${openmw_codegen_linux} ${openmw_codegen_gnu}"
+    )
+    list(JOIN luajit_flags " " luajit_flags)
+    find_program(
+        OPENMW_MAKE
+        NAMES
+            gmake
+            make
+        REQUIRED
+    )
+    set(luajit_build
+        ${OPENMW_MAKE}
+        -j4
+        libluajit.a
+        BUILDMODE=static
+        "CC=${CMAKE_C_COMPILER}"
+        "HOST_CC=${CMAKE_C_COMPILER}"
+        "TARGET_AR=${CMAKE_AR} rcus"
+        "TARGET_STRIP=:"
+        "XCFLAGS=-fPIC ${luajit_flags}"
+        "HOST_CFLAGS=${openmw_toolchain_linux}"
+        "HOST_LDFLAGS=${openmw_toolchain_linux}"
+    )
+endif()
+add_custom_command(
+    OUTPUT
+        "${luajit_archive}"
+    BYPRODUCTS
+        "${luajit_folder}/luajit.h"
+    COMMAND
+        ${CMAKE_COMMAND} -E rm -f "${luajit_archive}"
+    COMMAND
+        ${luajit_build}
+    COMMAND
+        ${CMAKE_COMMAND} -E sha256sum "${luajit_archive}"
+    WORKING_DIRECTORY "${luajit_folder}"
+    DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/luajit/plainudata.patch"
+        "${luajit_folder}/lj_gc.c"
+    COMMENT "Building LuaJIT"
+    VERBATIM
+)
+add_custom_target(openmw-luajit DEPENDS "${luajit_archive}")
+add_library(Lua::Lua STATIC IMPORTED)
+set_target_properties(
     Lua::Lua
-    NAMES
-        luajit-5.1
-        lua51
-    HEADER luajit.h
-    HEADER_SUFFIXES
-        luajit
-        luajit-2.1
-    LINKS
+    PROPERTIES
+        IMPORTED_LOCATION
+            "${luajit_archive}"
+        INTERFACE_INCLUDE_DIRECTORIES
+            "${luajit_folder}"
+)
+target_link_libraries(
+    Lua::Lua
+    INTERFACE
         ${CMAKE_DL_LIBS}
         $<$<PLATFORM_ID:Linux>:m>
 )
+add_dependencies(Lua::Lua openmw-luajit)

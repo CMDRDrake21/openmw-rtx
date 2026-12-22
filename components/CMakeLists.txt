@@ -922,6 +922,7 @@ target_sources(
     openmw-components
     PRIVATE
         lua/asyncpackage.cpp
+        lua/collector.cpp
         lua/configuration.cpp
         lua/inputactions.cpp
         lua/l10n.cpp
@@ -938,6 +939,7 @@ target_sources(
         FILE_SET HEADERS
             FILES
                 lua/asyncpackage.hpp
+                lua/collector.hpp
                 lua/configuration.hpp
                 lua/inputactions.hpp
                 lua/l10n.hpp

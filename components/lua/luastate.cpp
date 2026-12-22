@@ -66,6 +66,25 @@ namespace LuaUtil
 
     bool LuaState::sProfilerEnabled = true;
 
+    SlowestCall LuaState::sSlowestCall;
+
+    void LuaState::noteSlowCall(const ScriptId& script, double ms) noexcept
+    {
+        if (ms <= sSlowestCall.mMs)
+            return;
+        try
+        {
+            sSlowestCall.mScript = script.mContainer != nullptr && script.mIndex >= 0
+                ? script.mContainer->describeScript(script.mIndex)
+                : "a script the engine has no name for";
+            sSlowestCall.mMs = ms;
+        }
+        catch (const std::exception&)
+        {
+            // No memory for the name: the line goes without it.
+        }
+    }
+
     void LuaState::countHook(lua_State* state, lua_Debug* /*ar*/)
     {
         LuaState* self = nullptr;

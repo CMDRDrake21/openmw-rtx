@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <type_traits>
 
 #include <sol/sol.hpp>
 
@@ -23,6 +24,14 @@ namespace MWLua
     // Lua scripts can't use MWWorld::Ptr directly, because lifetime of a script can be longer than lifetime of Ptr.
     // `GObject` and `LObject` are intended to be passed to Lua as a userdata.
     // It automatically updates the underlying Ptr when needed.
+    //
+    // Values, never deleted through a base, so no destructor of theirs is virtual: a script makes thousands of them and
+    // of what holds one (a stat, a spell list) a second, and Lua frees a value whose destructor does nothing without
+    // queueing it for a finalizer, for which the scripts stood still until every one was found.
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnon-virtual-dtor"
+#endif
     class Object : public MWWorld::SafePtr
     {
     public:
@@ -63,6 +72,11 @@ namespace MWLua
 
         bool isGObject() const override { return true; }
     };
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
+    static_assert(std::is_trivially_destructible_v<LObject>);
+    static_assert(std::is_trivially_destructible_v<GObject>);
 
     using ObjectIdList = std::shared_ptr<std::vector<ObjectId>>;
     template <typename Obj>

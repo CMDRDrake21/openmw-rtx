@@ -12,11 +12,13 @@ target_sources(
     openmw-lib
     PRIVATE
         engine.cpp
+        framewatch.cpp
         options.cpp
     PUBLIC
         FILE_SET HEADERS
             FILES
                 engine.hpp
+                framewatch.hpp
                 options.hpp
                 profile.hpp
 )

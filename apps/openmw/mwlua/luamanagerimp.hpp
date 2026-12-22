@@ -7,6 +7,7 @@
 
 #include <apps/openmw/mwbase/luamanager.hpp>
 #include <apps/openmw/mwbase/windowmanager.hpp>
+#include <components/lua/collector.hpp>
 #include <components/lua/inputactions.hpp>
 #include <components/lua/luastate.hpp>
 #include <components/lua/scripttracker.hpp>
@@ -62,11 +63,8 @@ namespace MWLua
         // The parallelism can be turned off in the settings.
         void update();
 
-        // \brief Performs one incremental garbage collection step.
-        //
-        // Returns true if the step finished a collection cycle. Touches the Lua state:
-        // never run concurrently with anything else that does.
-        bool gcStep(std::int32_t steps);
+        // Collects Lua's garbage. Touches the Lua state: never run concurrently with anything else that does.
+        LuaUtil::Collector& getCollector() { return mCollector; }
 
         // \brief Executes latency-critical and scene graph related Lua logic.
         //
@@ -223,6 +221,7 @@ namespace MWLua
         bool mRunningSynchronizedUpdates = false;
         LuaUtil::ScriptsConfiguration mConfiguration;
         LuaUtil::LuaState mLua;
+        LuaUtil::Collector mCollector{ mLua.unsafeState() };
         LuaUi::ResourceManager mUiResourceManager;
         std::map<std::string, sol::object> mLocalPackages;
         std::map<std::string, sol::object> mPlayerPackages;

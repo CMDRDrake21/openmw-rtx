@@ -1085,7 +1085,11 @@ namespace sol { namespace u_detail {
 			case submetatable_type::value:
 			case submetatable_type::const_value:
 			default:
-				if constexpr (std::is_destructible_v<T>) {
+				// OpenMW RTX: a value whose destructor does nothing carries no __gc, so the collector frees it as it
+				// sweeps, where it would queue it, keep it another cycle and call into C++ for nothing.
+				if constexpr (std::is_trivially_destructible_v<T>) {
+				}
+				else if constexpr (std::is_destructible_v<T>) {
 					stack::set_field<false, true>(L_, meta_function::garbage_collect, detail::make_destructor<T>(), t.stack_index());
 				}
 				else {

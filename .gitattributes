@@ -29,3 +29,6 @@ vcpkg/ports/** -text
 
 # Vendored code is out of the fork's C++ rules, and its line endings are the clone's, as upstream leaves them.
 extern/** !text !eol !merge
+
+# Applied by git to LuaJIT's sources, a carriage return corrupting it as the ports' patches.
+cmake/luajit/*.patch -text

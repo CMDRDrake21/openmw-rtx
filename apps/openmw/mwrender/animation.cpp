@@ -7,14 +7,17 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -196,7 +199,7 @@ namespace
         return false;
     }
 
-    float calcAnimVelocity(const SceneUtil::TextKeyMap& keys, SceneUtil::KeyframeController* nonaccumctrl,
+    float calcAnimVelocity(const SceneUtil::TextKeyMap& keys, const SceneUtil::KeyframeController* nonaccumctrl,
         const osg::Vec3f& accum, std::string_view groupname)
     {
         float starttime = std::numeric_limits<float>::max();
@@ -486,7 +489,27 @@ namespace MWRender
     {
         std::shared_ptr<const SceneUtil::KeyframeHolder> mKeyframes;
 
-        typedef std::map<std::string, osg::ref_ptr<SceneUtil::KeyframeController>> ControllerMap;
+        /// One bone's movement: what the file says of it, which every actor shares, and this actor's own copy, which
+        /// carries its time and is made when the source first plays. An actor stands with every animation file the
+        /// data folders hold for its skeleton, sixty and more under a mod list, and plays a few of them, so copying
+        /// them all as it arrives held the frame it arrived in.
+        struct BoneController
+        {
+            const SceneUtil::KeyframeController* mShared;
+            osg::ref_ptr<SceneUtil::KeyframeController> mOwn;
+
+            const osg::ref_ptr<SceneUtil::KeyframeController>& own(const std::shared_ptr<AnimationTime>& time)
+            {
+                if (mOwn == nullptr)
+                {
+                    mOwn = osg::clone(mShared, osg::CopyOp::SHALLOW_COPY);
+                    mOwn->setSource(time);
+                }
+                return mOwn;
+            }
+        };
+
+        typedef std::map<std::string, BoneController> ControllerMap;
 
         ControllerMap mControllerMap[sNumBlendMasks];
 
@@ -672,10 +695,18 @@ namespace MWRender
         if (kfname.extension() == nif)
             kfname.changeExtension(kf);
 
+        const std::size_t had = mAnimSources.size();
         addSingleAnimSource(kfname, baseModel);
 
         if (Settings::game().mUseAdditionalAnimSources)
             loadAdditionalAnimations(kfname, baseModel);
+
+        // One walk of the actor for however many files that was: it hands a time to the controllers that have none.
+        if (mAnimSources.size() > had)
+        {
+            SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
+            mObjectRoot->accept(assignVisitor);
+        }
     }
 
     std::shared_ptr<Animation::AnimSource> Animation::addSingleAnimSource(
@@ -701,8 +732,12 @@ namespace MWRender
             auto found = nodeMap.find(bonename);
             if (found == nodeMap.end())
             {
-                Log(Debug::Warning) << "Warning: addAnimSource: can't find bone '" + bonename << "' in " << baseModel
-                                    << " (referenced by " << kfname << ")";
+                // Once a file and skeleton: it is the content's, and every actor who arrived said it again.
+                static std::set<std::string, std::less<>> told;
+                std::string message = "Warning: addAnimSource: can't find bone '" + bonename + "' in " + baseModel
+                    + " (referenced by " + std::string(kfname.value()) + ")";
+                if (const auto [line, isNew] = told.insert(std::move(message)); isNew)
+                    Log(Debug::Warning) << *line;
                 continue;
             }
 
@@ -710,12 +745,8 @@ namespace MWRender
 
             std::size_t blendMask = detectBlendMask(node, entry.second->getName());
 
-            // clone the controller, because each Animation needs its own ControllerSource
-            osg::ref_ptr<SceneUtil::KeyframeController> cloned
-                = osg::clone(entry.second.get(), osg::CopyOp::SHALLOW_COPY);
-            cloned->setSource(mAnimationTimePtr[blendMask]);
-
-            animsrc->mControllerMap[blendMask].insert(std::make_pair(bonename, cloned));
+            animsrc->mControllerMap[blendMask].emplace(
+                std::move(bonename), AnimSource::BoneController{ entry.second.get(), nullptr });
         }
 
         mAnimSources.push_back(animsrc);
@@ -723,9 +754,6 @@ namespace MWRender
         mSupportedDirections.clear();
         for (const std::string& group : mAnimSources.back()->getTextKeys().getGroups())
             mSupportedAnimations.insert(group);
-
-        SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
-        mObjectRoot->accept(assignVisitor);
 
         // Determine the movement accumulation bone if necessary
         if (!mAccumRoot)
@@ -1180,17 +1208,19 @@ namespace MWRender
 
                     const bool useSmoothAnims = Settings::game().mSmoothAnimTransitions;
 
-                    osg::Callback* callback = it->second->getAsCallback();
+                    const osg::ref_ptr<SceneUtil::KeyframeController>& controller
+                        = it->second.own(mAnimationTimePtr[blendMask]);
+                    osg::Callback* callback = controller->getAsCallback();
                     if (useSmoothAnims)
                     {
                         if (dynamic_cast<NifOsg::MatrixTransform*>(node.get()))
                         {
-                            callback = handleBlendTransform<NifAnimBlendController>(node, it->second,
+                            callback = handleBlendTransform<NifAnimBlendController>(node, controller,
                                 mAnimBlendControllers, stateData, animsrc->mAnimBlendRules, active->second);
                         }
                         else if (dynamic_cast<osgAnimation::Bone*>(node.get()))
                         {
-                            callback = handleBlendTransform<BoneAnimBlendController>(node, it->second,
+                            callback = handleBlendTransform<BoneAnimBlendController>(node, controller,
                                 mBoneAnimBlendControllers, stateData, animsrc->mAnimBlendRules, active->second);
                         }
                     }
@@ -1200,7 +1230,7 @@ namespace MWRender
 
                     if (blendMask == 0 && node == mAccumRoot)
                     {
-                        mAccumCtrl = it->second;
+                        mAccumCtrl = controller;
 
                         // make sure reset is last in the chain of callbacks
                         if (!mResetAccumRootCallback)
@@ -1317,7 +1347,7 @@ namespace MWRender
         {
             if (Misc::StringUtils::ciEqual(ctrl.first, mAccumRoot->getName()))
             {
-                velocity = calcAnimVelocity(keys, ctrl.second, mAccumulate, groupname);
+                velocity = calcAnimVelocity(keys, ctrl.second.mShared, mAccumulate, groupname);
                 break;
             }
         }
@@ -1338,7 +1368,7 @@ namespace MWRender
                 {
                     if (Misc::StringUtils::ciEqual(entry.first, mAccumRoot->getName()))
                     {
-                        velocity = calcAnimVelocity(keys2, entry.second, mAccumulate, groupname);
+                        velocity = calcAnimVelocity(keys2, entry.second.mShared, mAccumulate, groupname);
                         break;
                     }
                 }

@@ -311,11 +311,6 @@ namespace MWLua
         });
     }
 
-    bool LuaManager::gcStep(std::int32_t steps)
-    {
-        return lua_gc(mLua.unsafeState(), LUA_GCSTEP, steps) == 1;
-    }
-
     void LuaManager::objectTeleported(const MWWorld::Ptr& ptr)
     {
         if (ptr == mPlayer)

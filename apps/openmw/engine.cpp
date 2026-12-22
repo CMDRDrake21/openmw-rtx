@@ -66,6 +66,7 @@
 #include <components/l10n/messagebundles.hpp>
 #include <components/loadinglistener/asynclistener.hpp>
 #include <components/loadinglistener/loadinglistener.hpp>
+#include <components/lua/collector.hpp>
 #include <components/misc/framestats.hpp>
 #include <components/misc/rng.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -163,11 +164,21 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // Stop the background GC started at the previous frame's end.
         // Input handling can run Lua (the menu key does), so the state
         // must not be collected from this point on.
-        mLuaWorker->finishGc();
+        {
+            const WatchedPart part(mFrameWatch, FramePart::CollectorWait);
+            mLuaWorker->finishGc();
+        }
+        // Lua's thread stands still here, and the frame before this one is whole.
+        const LuaUtil::SlowestCall slowest = LuaUtil::LuaState::takeSlowestCall();
+        if (const std::string line = mFrameWatch.endFrame(
+                FrameWatch::Clock::now(), mLuaManager->getCollector().takeReport(), slowest.mMs, slowest.mScript);
+            !line.empty())
+            Log(Debug::Info) << line;
 
         // update input
         {
             ScopedProfile<UserStatsType::Input> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Input);
             mInputManager->update(frametime, false);
         }
 
@@ -177,6 +188,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // https://github.com/MyGUI/mygui/issues/21)
         {
             ScopedProfile<UserStatsType::Sound> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Sound);
 
             if (!mWindowManager->isWindowVisible())
             {
@@ -193,6 +205,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
 
         {
             ScopedProfile<UserStatsType::LuaSyncUpdate> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::LuaSync);
             // Should be called after input manager update and before any change to the game world.
             // It applies to the game world queued changes from the previous frame.
             mLuaManager->synchronizedUpdate();
@@ -201,6 +214,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // update game state
         {
             ScopedProfile<UserStatsType::State> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::State);
             mStateManager->update(frametime);
         }
 
@@ -211,6 +225,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
 
         {
             ScopedProfile<UserStatsType::Script> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Script);
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
@@ -248,6 +263,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // update mechanics
         {
             ScopedProfile<UserStatsType::Mechanics> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Mechanics);
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
@@ -265,6 +281,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // update physics
         {
             ScopedProfile<UserStatsType::Physics> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Physics);
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
@@ -275,6 +292,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // update world
         {
             ScopedProfile<UserStatsType::World> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::World);
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
@@ -285,6 +303,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         // update GUI
         {
             ScopedProfile<UserStatsType::Gui> profile(statsEpoch, frameNumber, frameStats);
+            const WatchedPart part(mFrameWatch, FramePart::Gui);
             mWindowManager->update(frametime);
         }
     }
@@ -293,6 +312,7 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
         Log(Debug::Error) << "Error in frame: " << e.what();
     }
 
+    std::optional<WatchedPart> upkeep(std::in_place, mFrameWatch, FramePart::Upkeep);
     const bool reportResource = stats->collectStats("resource");
 
     if (reportResource)
@@ -319,22 +339,31 @@ bool OMW::Engine::frame(std::uint32_t frameNumber, float frametime)
     mRenderer->eventTraversal();
     mWorld->getRenderingManager()->describeFrame();
     mRenderer->updateTraversal();
+    upkeep.reset();
 
     // update focus object for GUI
     {
         ScopedProfile<UserStatsType::Focus> profile(statsEpoch, frameNumber, frameStats);
+        const WatchedPart part(mFrameWatch, FramePart::Focus);
         mWorld->updateFocusObject();
     }
 
     // if there is a separate Lua thread, it starts the update now
     mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
 
-    mWorld->getRenderingManager()->renderFrame();
+    {
+        const WatchedPart part(mFrameWatch, FramePart::Render);
+        mWorld->getRenderingManager()->renderFrame();
+    }
 
-    mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
+    {
+        const WatchedPart part(mFrameWatch, FramePart::LuaWait);
+        mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
+    }
 
     // The Lua state is unused until the next frame starts: the worker collects
-    // garbage through the frame tail and the framerate-limiter sleep.
+    // garbage through the frame tail and the framerate-limiter sleep, as it has
+    // beside the picture since its update ended.
     mLuaWorker->gc();
 
     return true;
@@ -681,7 +710,7 @@ void OMW::Engine::prepareEngine()
 
     // starts a separate lua thread if "lua num threads" > 0
     mFrameStats = std::make_unique<OsgFrameStats>(mRenderer->getStats());
-    mLuaWorker = std::make_unique<MWLua::Worker>(*mLuaManager);
+    mLuaWorker = std::make_unique<MWLua::Worker>(*mLuaManager, mFrameWatch);
 }
 
 // Initialise and enter main loop.
@@ -763,7 +792,11 @@ void OMW::Engine::go()
         // The renderer holds the frame to the frame-rate limit and moves the clock by what the wall
         // says the last frame took, which a host's stated step overrules. Before input, because
         // what is read after this is what the frame shows.
-        const double dt = mRenderer->openFrame() * static_cast<double>(timeManager.getSimulationTimeScale());
+        const double opened = [&] {
+            const WatchedPart part(mFrameWatch, FramePart::Pace);
+            return mRenderer->openFrame();
+        }();
+        const double dt = opened * static_cast<double>(timeManager.getSimulationTimeScale());
 
         mRenderer->advance(timeManager.getRenderingSimulationTime());
 

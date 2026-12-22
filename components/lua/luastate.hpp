@@ -1,10 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <string>
 #include <typeinfo>
+#include <utility>
 
 #include <sol/sol.hpp>
 
@@ -28,6 +31,15 @@ namespace LuaUtil
     {
         ScriptsContainer* mContainer = nullptr;
         std::int32_t mIndex = -1; // index in LuaUtil::ScriptsConfiguration
+    };
+
+    /// The longest call into a script over a stretch of frames (`LuaState::takeSlowestCall`).
+    struct SlowestCall
+    {
+        double mMs = 0.0;
+
+        /// The script's path and what holds it, or empty where no call took long enough to be named.
+        std::string mScript;
     };
 
     struct LuaStateSettings
@@ -193,7 +205,42 @@ namespace LuaUtil
 
         static sol::protected_function_result throwIfError(sol::protected_function_result&&);
 
+        // The longest call into a script since this was last asked. For the thread that holds the Lua state.
+        static SlowestCall takeSlowestCall() { return std::exchange(sSlowestCall, {}); }
+
     private:
+        // A call shorter than this is no frame's hitch, and is not named.
+        static constexpr std::chrono::milliseconds sSlowCall{ 5 };
+
+        static SlowestCall sSlowestCall;
+
+        // Times the call it stands in.
+        class CallTimer
+        {
+        public:
+            explicit CallTimer(const ScriptId& script)
+                : mScript(script)
+                , mStart(std::chrono::steady_clock::now())
+            {
+            }
+
+            CallTimer(const CallTimer&) = delete;
+            CallTimer& operator=(const CallTimer&) = delete;
+
+            ~CallTimer()
+            {
+                const std::chrono::steady_clock::duration took = std::chrono::steady_clock::now() - mStart;
+                if (took >= sSlowCall)
+                    noteSlowCall(mScript, std::chrono::duration<double, std::milli>(took).count());
+            }
+
+        private:
+            const ScriptId mScript;
+            const std::chrono::steady_clock::time_point mStart;
+        };
+
+        static void noteSlowCall(const ScriptId& script, double ms) noexcept;
+
         template <typename... Args>
         friend sol::protected_function_result call(const sol::protected_function& fn, Args&&... args);
         template <typename... Args>
@@ -264,6 +311,7 @@ namespace LuaUtil
     template <typename... Args>
     sol::protected_function_result call(ScriptId scriptId, const sol::protected_function& fn, Args&&... args)
     {
+        const LuaState::CallTimer timer(scriptId);
         LuaState* luaState = nullptr;
         if (LuaState::sProfilerEnabled && scriptId.mContainer)
         {

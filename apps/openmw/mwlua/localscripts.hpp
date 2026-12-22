@@ -17,7 +17,7 @@ namespace MWLua
     class LocalScripts;
     class LuaManager;
 
-    struct SelfObject : public LObject
+    struct SelfObject final : public LObject
     {
         class CachedStat
         {

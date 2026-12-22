@@ -16,6 +16,8 @@
 #include <components/settings/settings.hpp>
 #include <components/translation/translation.hpp>
 
+#include "framewatch.hpp"
+
 namespace Resource
 {
     class ResourceSystem;
@@ -176,6 +178,8 @@ namespace OMW
         std::unique_ptr<MWLua::LuaManager> mLuaManager;
         // Outlives mLuaWorker, which reports into it from its own thread
         std::unique_ptr<Misc::FrameStats> mFrameStats;
+        // As mFrameStats: Lua's thread times its update into it.
+        FrameWatch mFrameWatch;
         std::unique_ptr<MWLua::Worker> mLuaWorker;
         std::unique_ptr<L10n::Manager> mL10nManager;
         MWBase::Environment mEnvironment;

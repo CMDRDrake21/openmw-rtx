@@ -122,6 +122,10 @@ namespace LuaUtil
         bool addCustomScript(std::int32_t scriptId, std::string_view initData = {});
 
         bool hasScript(std::int32_t scriptId) const;
+
+        /// The script's path and what it runs on, as a line of the log names it.
+        std::string describeScript(std::int32_t scriptId) const;
+
         void removeScript(std::int32_t scriptId);
 
         // While paused, only real-time timers are processed

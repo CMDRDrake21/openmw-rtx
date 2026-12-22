@@ -52,6 +52,7 @@ target_sources(
         fx/lexer.cpp
         fx/technique.cpp
         lua/testasync.cpp
+        lua/testcollector.cpp
         lua/testconfiguration.cpp
         lua/testinputactions.cpp
         lua/testl10n.cpp

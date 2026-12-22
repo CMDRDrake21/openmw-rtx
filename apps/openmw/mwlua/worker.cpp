@@ -1,9 +1,13 @@
 #include "worker.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 
+#include <apps/openmw/framewatch.hpp>
 #include <apps/openmw/profile.hpp>
 #include <components/debug/debuglog.hpp>
+#include <components/lua/collector.hpp>
 #include <components/settings/values.hpp>
 
 #include "luamanagerimp.hpp"
@@ -12,13 +16,19 @@ namespace MWLua
 {
     namespace
     {
-        // Step size (roughly KBytes of GC work) per background-loop lua_gc call.
-        // Small enough that finishGc() never waits long for the step in flight.
-        constexpr std::int32_t sGcStepSize = 10;
+        using namespace std::chrono_literals;
+
+        // The longest the collector runs in one go beside a frame, so a cycle spreads over frames where a frame-rate
+        // limit leaves the thread idle for long.
+        constexpr LuaUtil::Collector::Clock::duration sSliceMost = 6ms;
+
+        // What a frame gives the collector where the scripts run on the main thread.
+        constexpr LuaUtil::Collector::Clock::duration sSliceAlone = 1ms;
     }
 
-    Worker::Worker(LuaManager& manager)
+    Worker::Worker(LuaManager& manager, OMW::FrameWatch& watch)
         : mManager(manager)
+        , mWatch(watch)
     {
         if (Settings::lua().mLuaNumThreads > 0)
             mThread = std::thread([this] { run(); });
@@ -60,12 +70,10 @@ namespace MWLua
 
     void Worker::gc()
     {
-        const std::int32_t steps = Settings::lua().mGcStepsPerFrame;
-        if (steps <= 0)
-            return;
         if (!mThread)
         {
-            mManager.gcStep(steps);
+            LuaUtil::Collector& collector = mManager.getCollector();
+            collector.slice(0ms, std::max(sSliceAlone, collector.owed()), mGcStop);
             return;
         }
         {
@@ -79,9 +87,11 @@ namespace MWLua
     {
         if (!mThread)
             return;
+        mGcStop.store(true, std::memory_order_release);
         std::unique_lock<std::mutex> lk(mMutex);
         mGcRequest = false;
         mCV.wait(lk, [&] { return !mGcInProgress; });
+        mGcStop.store(false, std::memory_order_release);
     }
 
     void Worker::join()
@@ -100,6 +110,7 @@ namespace MWLua
     void Worker::update(Misc::FrameClock::time_point statsEpoch, std::uint32_t frameNumber, Misc::FrameStats& stats)
     {
         OMW::ScopedProfile<OMW::UserStatsType::Lua> profile(statsEpoch, frameNumber, stats);
+        const OMW::WatchedPart part(mWatch, OMW::FramePart::LuaBeside);
 
         mManager.update();
     }
@@ -115,29 +126,24 @@ namespace MWLua
 
             if (!mUpdateRequest.has_value())
             {
-                // GC step with the lock dropped: finishGc() can post its stop request
-                // while the step runs. The mutex guards only the flags.
+                // One slice with the lock dropped, so finishGc() can ask it to stop while it runs. The mutex guards
+                // only the flags.
+                mGcRequest = false;
                 mGcInProgress = true;
                 lk.unlock();
-                bool cycleFinished = false;
                 try
                 {
-                    cycleFinished = mManager.gcStep(sGcStepSize);
+                    LuaUtil::Collector& collector = mManager.getCollector();
+                    collector.slice(collector.owed(), sSliceMost, mGcStop);
                 }
                 catch (const std::exception& e)
                 {
-                    Log(Debug::Error) << "Failed to run Lua GC step: " << e.what();
-                    cycleFinished = true;
+                    Log(Debug::Error) << "Failed to collect Lua's garbage: " << e.what();
                 }
                 lk.lock();
                 mGcInProgress = false;
-                if (cycleFinished)
-                    mGcRequest = false;
-                if (!mGcRequest)
-                {
-                    lk.unlock();
-                    mCV.notify_one();
-                }
+                lk.unlock();
+                mCV.notify_one();
                 continue;
             }
 
@@ -151,6 +157,8 @@ namespace MWLua
             }
 
             mUpdateRequest.reset();
+            // The main thread is still making the picture and leaves Lua alone until finishGc().
+            mGcRequest = true;
             lk.unlock();
             mCV.notify_one();
         }

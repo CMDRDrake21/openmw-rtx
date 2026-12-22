@@ -1,0 +1,70 @@
+#include <chrono>
+#include <cstdint>
+#include <string>
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <apps/openmw/framewatch.hpp>
+#include <components/lua/collector.hpp>
+
+namespace
+{
+    using namespace testing;
+    using namespace std::chrono_literals;
+
+    struct FrameWatchTest : Test
+    {
+        std::string frame(std::chrono::milliseconds took)
+        {
+            mNow += took;
+            return mWatch.endFrame(mNow, mCollector, 141.2, "L@0x1[scripts/heavy.lua]");
+        }
+
+        OMW::FrameWatch mWatch;
+        LuaUtil::CollectorReport mCollector;
+        OMW::FrameWatch::Clock::time_point mNow{ 1h };
+    };
+
+    TEST_F(FrameWatchTest, saysNothingOfOrdinaryFrames)
+    {
+        for (std::int32_t i = 0; i < 100; ++i)
+            EXPECT_EQ(frame(16ms), "");
+    }
+
+    TEST_F(FrameWatchTest, namesWhatALongFrameWasMadeOf)
+    {
+        for (std::int32_t i = 0; i < 100; ++i)
+            frame(16ms);
+        mWatch.add(OMW::FramePart::Render, 12ms);
+        mWatch.add(OMW::FramePart::LuaWait, 150ms);
+        mWatch.add(OMW::FramePart::LuaBeside, 160ms);
+        mWatch.add(OMW::FramePart::Input, 1ms);
+        const std::string line = frame(180ms);
+        EXPECT_THAT(line,
+            HasSubstr("[Frame] 180 ms where 16 is usual: waiting for the scripts 150.0, picture 12.0, elsewhere 17.0"));
+        EXPECT_THAT(line, HasSubstr("scripts beside 160.0, the slowest call 141.2 in L@0x1[scripts/heavy.lua]"));
+    }
+
+    TEST_F(FrameWatchTest, countsWhatFollowsClosely)
+    {
+        for (std::int32_t i = 0; i < 100; ++i)
+            frame(16ms);
+        EXPECT_NE(frame(100ms), "");
+        EXPECT_EQ(frame(100ms), "");
+        EXPECT_EQ(frame(100ms), "");
+        for (std::int32_t i = 0; i < 40; ++i)
+            frame(16ms);
+        EXPECT_THAT(frame(100ms), HasSubstr("2 more since the last line"));
+    }
+
+    TEST_F(FrameWatchTest, forgetsAFramesPartsWithIt)
+    {
+        for (std::int32_t i = 0; i < 100; ++i)
+        {
+            mWatch.add(OMW::FramePart::Gui, 5ms);
+            frame(16ms);
+        }
+        EXPECT_THAT(frame(100ms), Not(HasSubstr("interface")));
+    }
+}

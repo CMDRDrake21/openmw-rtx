@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <variant>
 
 #include "localscripts.hpp"
@@ -52,5 +53,8 @@ namespace MWLua
     private:
         std::variant<SelfObject*, LObject, GObject> mVariant;
     };
+
+    // As the objects it holds: a script makes one with every stat it reads.
+    static_assert(std::is_trivially_destructible_v<ObjectVariant>);
 
 } // namespace MWLua

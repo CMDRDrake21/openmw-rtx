@@ -2,6 +2,7 @@ add_executable(openmw-tests)
 target_sources(
     openmw-tests
     PRIVATE
+        framewatch.cpp
         main.cpp
         mwclass/preloadmodels.cpp
         mwdialogue/testkeywordsearch.cpp

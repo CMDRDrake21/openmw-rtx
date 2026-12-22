@@ -795,3 +795,20 @@ with every upstream edit to `AUTHORS.md`, which the merge resolves by adding the
   closes (`loadSentences`, `updateTopicsPane`, `onSelectListItem`, `updateTopicFormat` in `dialogue.cpp`). With no such
   file in any data folder the list is upstream's. The cost is a conflict with an upstream edit to the loop that fills
   the list.
+
+**Frame times**, in this fork of the fork alone (`CMDRDrake21/openmw-rtx`, the owner's yes to engine changes against
+the stutters and to modern techniques, 2026-12-22). A session of 13 minutes under some 600 mods had 455 hitches, the
+long ones 0.1 to 0.2 s, further apart and longer as Lua's heap grew:
+
+- Lua's garbage is collected by the clock (`LuaUtil::Collector`), beside the picture from the moment the scripts' update
+  ends (`Worker::run`), as Unreal spreads its collector's passes over frames. `LuaManager::gcStep` is gone, and `gc steps
+  per frame` is still read and changes nothing. Cost: a conflict with an upstream change to the worker.
+- LuaJIT is built by the tree from the version the vcpkg set holds, with `cmake/luajit/plainudata.patch`: its atomic
+  phase walked every userdata made since the last cycle, and the ones without a finalizer now leave that list a few at a
+  time during the mark phase. Cost: the patch is made again where the version moves.
+- `extern/sol3` gives no `__gc` to a value whose destructor does nothing, and `MWWorld::SafePtr` and the scripts' objects
+  have no virtual destructor, so the stats and lists that hold one have none that does anything.
+- `OMW::FrameWatch` writes a `[Frame]` line for a long frame: the parts of the engine's frame, the slowest call into a
+  script (`LuaState::takeSlowestCall`) and the collector's longest step. `Engine::frame` times its parts for it.
+- An actor copies an animation file's controllers when it first plays from the file (`Animation::AnimSource`), walks its
+  scene once for all its files, and a bone a file asks for in vain is told of once a file and skeleton.

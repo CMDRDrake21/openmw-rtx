@@ -203,6 +203,11 @@ namespace LuaUtil
         }
     }
 
+    std::string ScriptsContainer::describeScript(std::int32_t scriptId) const
+    {
+        return mNamePrefix + "[" + scriptPath(scriptId).value() + "]";
+    }
+
     bool ScriptsContainer::hasScript(std::int32_t scriptId) const
     {
         return std::visit(
